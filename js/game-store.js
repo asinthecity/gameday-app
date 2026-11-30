@@ -2,8 +2,11 @@
 // fully saved or not changed at all. See game-rules.js for what a game holds.
 
 import { change, read } from "./db.js";
-import { canDeleteGame, gameArchived, FINISHED, isInProgress, hereToggled, dotTurns, firstHalfCopyOf, lineUpMoved, SECOND_HALF, goalAdded, goalRemoved, playedToday, lineupKey, startedSecondHalf, undoneKickOff, isRemovedByUndo, restartedGame, isRemovedByRestartGame, endedHalf, reopenedHalf, benchReordered, planMoved, planBenchReordered, fieldMoved, pairPlanned, pairRemoved, swapEvent, swapUndone, swapped, gamesInOrder, halfEndCancelledEvent, halfEndEvent, halfStartEvent, movedOnto, newGame, nextCreatedOrder, positionChangeEvent, prePlaced, startedFirstHalf, withBenchOrder } from "./game-rules.js";
+import { SWAP, canDeleteGame, gameArchived, FINISHED, isInProgress, hereToggled, dotTurns, firstHalfCopyOf, lineUpMoved, SECOND_HALF, goalAdded, goalRemoved, playedToday, lineupKey, startedSecondHalf, undoneKickOff, isRemovedByUndo, restartedGame, isRemovedByRestartGame, endedHalf, reopenedHalf, benchReordered, planMoved, planBenchReordered, fieldMoved, pairPlanned, pairRemoved, swapEvent, swapUndone, swapped, gamesInOrder, halfEndCancelledEvent, halfEndEvent, halfStartEvent, movedOnto, newGame, nextCreatedOrder, positionChangeEvent, prePlaced, startedFirstHalf, withBenchOrder } from "./game-rules.js";
 import { buildRecord, gameAtFullTime, withRecordCorrected } from "./record-rules.js";
+import { OPPOSITION_KEY, cleanList, ofOurTeam, withTeam } from "./opposition-rules.js";
+import { CLUBS_KEY, cleanClubs } from "./club-rules.js";
+import { FIELDS_KEY, cleanFields, groundClubId, withField } from "./field-rules.js";
 import { squadInOrder } from "./squad-rules.js";
 import { ofTeam, sameTeam, withTeamId } from "./team-rules.js";
 
@@ -30,6 +33,7 @@ export function loadGames(db, teamId, firstTeamId) {
           game.dotTurns = isInProgress(game) ? dotTurns(game, found.target.result) : null; // the half being played
           const whistle = firstHalfCopyOf(game); // the 1st half as it ended (GDA-116); older games have no copy and show no dots
           game.firstHalfDotTurns = whistle && typeof whistle.firstHalfEndedAt === "number" ? dotTurns(whistle, found.target.result.filter((e) => e.at <= whistle.firstHalfEndedAt)) : null;
+          game.swapCount = found.target.result.filter((e) => e.type === SWAP).length; // GDA-212: a real Swap only (in memory; the App tour's tip 9)
           game.played = [...playedToday(game, found.target.result)]; // GDA-90: who the Who scored? dialog may offer, in memory only
           waiting -= 1;
           if (waiting === 0) {
@@ -352,7 +356,7 @@ function restartWith(db, gameId, ruleFor, isRemoved) {
  * (a double tap) is left exactly as it is: one record only.
  */
 export function fullTime(db, gameId) {
-  return change(db, ["games", "events", "players"], (tx) => {
+  return change(db, ["games", "events", "players", "meta", "teams"], (tx) => {
     const games = tx.objectStore("games");
     games.get(gameId).onsuccess = (found) => {
       const game = found.target.result;
@@ -368,6 +372,23 @@ export function fullTime(db, gameId) {
           const record = buildRecord(game, squadOf(players.target.result, game), events.target.result);
           if (record) {
             games.put(gameAtFullTime(game, record));
+            // GDA-168 (R-C2): the opposition joins the remembered teams only now, in the same all-or-nothing save.
+            const meta = tx.objectStore("meta");
+            meta.get(OPPOSITION_KEY).onsuccess = (saved) => {
+              const before = cleanList(saved.target.result?.value);
+              meta.put({ key: OPPOSITION_KEY, value: withTeam(before, game.opposition, game.teamId) }); // R-C7: the game's own team's list
+              // GDA-158 (R-C2, R-C4): the field joins the remembered fields now too, under the club whose ground it is.
+              if (game.venue) {
+                meta.get(CLUBS_KEY).onsuccess = (c) => {
+                  meta.get(FIELDS_KEY).onsuccess = (f) => {
+                    tx.objectStore("teams").get(game.teamId).onsuccess = (t) => {
+                      const clubId = groundClubId(game, ofOurTeam(before, game.teamId), cleanClubs(c.target.result?.value), t.target.result?.clubId ?? null);
+                      meta.put({ key: FIELDS_KEY, value: withField(cleanFields(f.target.result?.value), game.venue, clubId) });
+                    };
+                  };
+                };
+              }
+            };
           } else {
             tx.abort();
           }

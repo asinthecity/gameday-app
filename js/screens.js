@@ -13,6 +13,12 @@ import { gamesPlayed, goalDifferenceText, historyRows, resultRows, teamRecord } 
 import { checkFormation, formatFormationDigits, formationOf, pitchRows } from "./formation-rules.js";
 import { EXPORT_HINT } from "./export-rules.js";
 import { canSaveName, initialsFor } from "./squad-rules.js";
+import { isNewName, matching, ofOurTeam, sortedList, tidyName } from "./opposition-rules.js";
+import { clubOf, sortedClubs } from "./club-rules.js";
+import { logoOfClub } from "./club-logo-rules.js";
+import { cutMiddle, fieldsFor, fieldsOfClub, groundClubId, isNewField } from "./field-rules.js";
+import { baseScale, dragBy, zoomAbout, MAX_ZOOM } from "./photo-rules.js";
+import { previewCanvas } from "./photo-image.js";
 import { RESTORE_ASK } from "./backup-rules.js";
 import { MIN_SIDE, MAX_SIDE, formationAfterSizeChange, canSwitchTeams, deleteRefusal, deleteSummary, IN_PROGRESS_REFUSAL, LAST_TEAM_MESSAGE, LOCKED_MESSAGE, plural, UPGRADE_FAILED_MESSAGE } from "./team-rules.js";
 
@@ -43,6 +49,8 @@ const ICONS = {
   arrowDown: ["M12 4v16", "M6 14l6 6 6-6"],
   arrowUp: ["M12 20V4", "M6 10l6-6 6 6"],
   // GDA-48: the Pitch / List switch shows the view it switches TO (list lines, or a small pitch).
+  plus: ["M12 5v14", "M5 12h14"], // GDA-224: the "add a logo" badge
+  pencil: ["M4 20l1-4L16 5l3 3L8 19z", "M14 7l3 3"], // GDA-224: the "change logo" badge
   list: ["M5 7h.01", "M5 12h.01", "M5 17h.01", "M9 7h11", "M9 12h11", "M9 17h11"],
   pitch: ["M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z", "M12 4v16", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"],
   glove: ["M9 13V6.5a1.5 1.5 0 0 1 3 0V11", "M12 11V5a1.5 1.5 0 0 1 3 0v6", "M15 11V6.5a1.5 1.5 0 0 1 3 0V15c0 3-2 5-5 5h-1.5c-2 0-3-1-4-2.5l-3-4.5a1.5 1.5 0 0 1 2.4-1.8L9 13", "M8.5 22h8"],
@@ -195,6 +203,7 @@ function gameRow(game, actions) {
     "li",
     { class: "gameRow", "data-game": game.id, role: "button", tabindex: "0", onclick: () => actions.openLineUp(game.id) },
     h("span", { class: "d" }, formatShortDate(game.date)),
+    teamLogo(game.opposition, clubLogoFor(game.opposition), "rowLogo"),
     h("span", { class: "o" }, `v ${game.opposition}`, venue ? h("small", {}, venue) : null),
     h("span", { class: "s" }, notStarted ? formatKickOff(game.kickOff) : `${score.us}\u2013${score.them}`, h("small", { class: "stx" + (notStarted ? "" : " live"), "data-status-tag": label }, label))
   );
@@ -257,7 +266,10 @@ function restoreSheet(state, actions) {
   );
 }
 
-/** The logo row of the team form (GDA-126): the picture or initials disc, Add / Replace / Remove logo. Like photoBlock. */
+/** GDA-224: the small round white badge on the logo circle that shows it can be tapped: "+" with no logo, a pencil with one. Decorative. */
+const logoBadge = (hasLogo) => h("span", { class: "logoBadge", "aria-hidden": "true" }, icon(hasLogo ? "pencil" : "plus"));
+
+/** The logo row of the team form (GDA-126, GDA-224): the picture or initials disc; tapping it opens the phone's file picker. Kept only on Save. */
 function logoBlock(state, actions) {
   const form = state.teamForm;
   // form.logo: undefined = unchanged, a picture = chosen but not saved yet, null = removed.
@@ -266,11 +278,8 @@ function logoBlock(state, actions) {
   return h(
     "div",
     { class: "photoBlock" },
-    h("div", { class: "photoBig" }, teamLogo(form.values.name, shown, "bigLogo")),
-    h("button", { class: "btn", id: "logoBtn", onclick: () => picker.click() }, shown ? "Replace logo" : "Add logo"),
-    shown ? h("button", { class: "btn redtext", id: "logoRemove", onclick: actions.removeLogo }, "Remove logo") : null,
-    picker,
-    h("p", { class: "photoNote" }, "Stays on this phone only.")
+    h("button", { type: "button", class: "photoBig", id: "logoDisc", "aria-label": "Change logo", onclick: () => picker.click() }, teamLogo(form.values.name, shown, "bigLogo"), logoBadge(!!shown)),
+    picker
   );
 }
 
@@ -333,15 +342,17 @@ function teamFormScreen(state, actions) {
         setCard(
           field("teamName", "Team name", form.values.name, form.errors.name),
           numberRow("Players per side", "size", { less: "teamSizeLess", more: "teamSizeMore", value: "teamSize" }, MIN_SIDE, MAX_SIDE, (n) => String(n)),
-          numberRow("Half length", "minutes", { less: "teamMinutesLess", more: "teamMinutesMore", value: "teamMinutes" }, 1, 90, (n) => `${n} min`)
+          numberRow("Half length", "minutes", { less: "teamMinutesLess", more: "teamMinutesMore", value: "teamMinutes" }, 1, 90, (n) => `${n} min`),
+          // GDA-220: optional Club, the phone's own select. Clubs are added in the menu; there is no "our club" tick (R-C5).
+          h("div", { class: "f" }, h("label", { for: "teamClub" }, h("span", {}, "Club")), clubSelect("teamClub", state.clubs, form.values.clubId, (id) => { form.values.clubId = id; }))
         ),
         // GDA-167: the usual settings a new game starts from; each can still be changed on the New game form.
         h("div", { class: "swhead" }, "Default game settings"),
         setCard(
           h(
             "div",
-            { class: "f" },
-            h("span", {}, "Rotation"),
+            { class: "setrow" }, // label left, the two native selects right: the same row as New game
+            h("span", {}, "Rotation length"),
             rotationPicker(defaults.rotationMinutes, defaults.rotationExtraSeconds ?? 0, MAX_ROTATION, (minutes, seconds) => {
               defaults.rotationMinutes = minutes;
               defaults.rotationExtraSeconds = snappedSeconds(seconds, minutes, MAX_ROTATION);
@@ -508,7 +519,10 @@ function homeScreen(state, actions) {
         // With no players, "+ Add players" on Home does the job, so the Squad item waits until there is a squad.
         hasPlayers ? h("button", { class: "mi squadItem", onclick: actions.openSquad }, `Squad (${state.players.length})`) : null,
         h("button", { class: "mi historyItem", onclick: actions.openHistory }, "Season history"), // GDA-187
+        h("button", { class: "mi oppItem", onclick: actions.openOppositionTeams }, "Opposition teams"), // GDA-168: the current team's remembered opposition (a Team item)
         h("div", { class: "mhd" }, "App"),
+        h("button", { class: "mi clubsItem", onclick: actions.openClubs }, "Clubs"), // GDA-220: clubs, shared by all our teams
+        h("button", { class: "mi appTour", onclick: actions.appTour }, "App tour"), // GDA-212
         // GDA-189: one CSV of every team's finished games, with a one-line hint on what to do with it.
         h("button", { class: "mi exportData", onclick: actions.exportData }, "Export to spreadsheet"),
         h("div", { class: "exportHint" }, EXPORT_HINT),
@@ -772,7 +786,16 @@ function createGameScreen(state, actions) {
     syncNext();
   };
   syncNext();
-  const text = { type: "text", autocomplete: "off", autocapitalize: "words", autocorrect: "off", spellcheck: "false" };
+  // The closed "Game settings" row shows the values: "6 min · 3-3-2 · 25 min ›".
+  // The muted › is its own child so the stylesheet can turn it to point down while the fold is open.
+  const summaryText = document.createTextNode("");
+  // The values are in their own first span so the stylesheet can hide them while the fold is open (GDA-224); the › is the last span.
+  const summary = h("span", { class: "ro", id: "gameSettingsValues" }, h("span", {}, summaryText), " ", h("span", {}, "\u203a"));
+  const showSummary = () => {
+    const seconds = form.rotationExtraSeconds ? ` ${form.rotationExtraSeconds} s` : "";
+    summaryText.data = `${form.rotationMinutes} min${seconds} \u00b7 ${form.formation} \u00b7 ${form.halfMinutes} min`;
+  };
+  showSummary();
   return {
     nodes: [
       h("div", { class: "clk bar ctr" }, arrowButton("back", actions.leaveCreateGame), h("h1", {}, "New game"), nextArrow),
@@ -782,30 +805,340 @@ function createGameScreen(state, actions) {
         setCard(
           detailField(form, "date", "Date", { type: "date" }, onChange),
           detailField(form, "kickOff", "Kick-off", { type: "time" }, onChange),
-          detailField(form, "opposition", "Opposition", text, onChange),
+          oppositionField(form, state, onChange),
           h("div", { class: "f", id: "f-venueTag" }, h("span", {}, "Home or away"), venueTagChoice(form.venueTag, (tag) => { form.venueTag = tag; onChange(); })),
-          detailField(form, "venue", "Field", { ...text, placeholder: "Field" }, onChange, true),
+          fieldRow(form, state, onChange),
+          // GDA-168/220 fix-up: Rotation, Formation, Half length and the two carry-over switches fold into one native
+          // details row that shows its values, so Create game sits on screen at 393 x 660. It opens in place.
           h(
-            "div",
-            { class: "f" },
-            h("span", {}, "Rotation"),
-            rotationPicker(form.rotationMinutes, form.rotationExtraSeconds ?? 0, form.halfMinutes, (minutes, seconds) => {
-              form.rotationMinutes = clampRotation(minutes, form.halfMinutes);
-              form.rotationExtraSeconds = snappedSeconds(seconds, form.rotationMinutes, form.halfMinutes);
-            })
-          ),
-          // GDA-127: the first game's shape, starting from the team's last-used one; never read-only here.
-          formationBox({ size: form.playersPerSide, shown: form.formation, disabled: false, onValid: (formation) => { form.formation = formation; } }),
-          // GDA-22: the half length is the team's, fixed for this game. Shown so it is not a surprise.
-          factRow("Half length", `${form.halfMinutes} min`, "halfInfo")
+            "details",
+            { class: "gameSettings", id: "gameSettings", open: !!state.gameSettingsOpen, ontoggle: (event) => { state.gameSettingsOpen = event.target.open; } },
+            h("summary", { class: "setrow" }, h("span", {}, "Game settings"), summary),
+            h(
+              "div",
+              { class: "setrow" }, // one line: label left, the two native selects right (same row as Game details' Rotation length)
+              h("span", {}, "Rotation length"),
+              rotationPicker(form.rotationMinutes, form.rotationExtraSeconds ?? 0, form.halfMinutes, (minutes, seconds) => {
+                form.rotationMinutes = clampRotation(minutes, form.halfMinutes);
+                form.rotationExtraSeconds = snappedSeconds(seconds, form.rotationMinutes, form.halfMinutes);
+                showSummary();
+              })
+            ),
+            // GDA-127: the first game's shape, starting from the team's last-used one; never read-only here.
+            formationBox({ size: form.playersPerSide, shown: form.formation, disabled: false, onValid: (formation) => { form.formation = formation; showSummary(); } }),
+            // GDA-22: the half length is the team's, fixed for this game. Shown so it is not a surprise.
+            factRow("Half length", `${form.halfMinutes} min`, "halfInfo"),
+            carryOverSwitches(form, false, actions)
+          )
         ),
-        carryOverSwitches(form, false, actions),
         form.rotationNote ? h("div", { class: "ro", id: "rotNote" }, form.rotationNote) : null,
         make,
         problemLine(state.problem)
       ),
     ],
   };
+}
+
+/**
+ * One picker row on New game: shows the chosen text (or the empty prompt) and opens a picker sheet on tap. Same row look as
+ * the other fields. `required` rows show "Needed" if the sheet is closed with nothing chosen.
+ */
+function pickRow({ form, key, label, empty, required, open }, onChange) {
+  const needed = h("span", { class: "nw", hidden: !form.marked[key] }, "Needed");
+  const button = h("button", { type: "button", id: "i-" + (key === "venue" ? "venue" : key), class: "pick" + (form[key] ? "" : " empty") }, form[key] || empty);
+  const field = h("div", { class: form.marked[key] ? "f need" : "f", id: "f-" + key }, h("label", { for: "i-" + key }, h("span", {}, label), needed), button);
+  const show = () => {
+    needed.hidden = !form.marked[key];
+    field.classList.toggle("need", !!form.marked[key]);
+    button.textContent = form[key] || empty;
+    button.classList.toggle("empty", !form[key]);
+  };
+  button.addEventListener("click", () => {
+    open(form[key], (name) => {
+      form[key] = name;
+      form.marked[key] = false;
+      show();
+      onChange();
+    }, () => {
+      form.marked[key] = required && isBlank(form[key]); // closed with nothing chosen: say it is needed
+      show();
+    });
+  });
+  return field;
+}
+
+/** GDA-168: the Opposition row on New game. */
+function oppositionField(form, state, onChange) {
+  return pickRow({
+    form, key: "opposition", label: "Opposition", empty: "Choose or type a team", required: true,
+    open: (current, onPick, onClose) => openPicker({ ...oppositionPickerSetup(state), onPick, onClose }),
+  }, onChange);
+}
+
+/**
+ * The Opposition picker's rows and rules, shared by New game and the Game details page (so the two cannot drift apart again).
+ * Each row is the same row as ☰ > Opposition teams (teamRow): logo or initials disc, bold team name, the club's name under it.
+ */
+function oppositionPickerSetup(state) {
+  const teams = ofOurTeam(state.oppositionTeams, state.currentTeamId);
+  return {
+    title: "Opposition", noun: "team",
+    find: (typed) => matching(teams, typed).map((t) => {
+      const club = state.clubs.find((c) => c.id === clubOf(state.clubs, t));
+      return { name: t.name, disc: rowDisc(t.name, club ? logoOfClub(state.clubLogos, club) : null), sub: club?.name ?? "" };
+    }),
+    isNew: (typed) => isNewName(teams, typed),
+  };
+}
+
+/** The Field picker's rows and rules, shared by New game and the Game details page. The relevant club's fields come first (R-C4). */
+function fieldPickerSetup(state, venueTag, opposition) {
+  const team = state.teams?.find((t) => t.id === state.currentTeamId);
+  // Away: the opposition team's club; Home: our club; otherwise none known (all fields A-Z).
+  const clubId = groundClubId({ venueTag, opposition }, ofOurTeam(state.oppositionTeams, state.currentTeamId), state.clubs, team?.clubId ?? null);
+  const homeVenues = (state.games ?? []).filter((g) => g.venueTag === "Home" && g.venue).map((g) => g.venue); // v143: grounds of our own Home games
+  return {
+    title: "Field", noun: "field", fitToRow: true,
+    find: (typed) => fieldsFor(state.fields, state.clubs, clubId, typed, venueTag === "Home" ? homeVenues : []).map((f) => ({ name: f.name, sub: state.clubs.find((c) => c.id === clubOf(state.clubs, f))?.name ?? "" })),
+    isNew: (typed) => isNewField(state.fields, typed),
+  };
+}
+
+/** GDA-158: the Field row on New game (optional). The picker puts the relevant club's fields first (R-C4). */
+function fieldRow(form, state, onChange) {
+  return pickRow({
+    form, key: "venue", label: "Field", empty: "Choose or type a field", required: false,
+    open: (current, onPick, onClose) => openPicker({ ...fieldPickerSetup(state, form.venueTag, form.opposition), onPick, onClose }),
+  }, onChange);
+}
+
+/**
+ * GDA-168/158: the shared picker sheet (Opposition and Field). `find(typed)` gives the rows to show, in order, as
+ * { name, disc?, sub? }; a typed name that is not in the list (`isNew`) gets a first row `Add "<typed>" as a new <noun>` that
+ * picks it at once. Tapping a row picks it and closes the sheet. Built on its own (no page redraw while typing, so the
+ * keyboard stays up). Nothing is saved here: the item joins its list only when the game reaches Full Time (R-C2).
+ * With `fitToRow`, a name that does not fit its row is cut in the middle so its ending stays visible (cutMiddle).
+ */
+function openPicker({ title, noun, find, isNew, onPick, onClose, fitToRow = false }) {
+  const input = h("input", { id: "oppQuery", type: "text", class: "pickq", placeholder: "Type to filter or add a name", autocomplete: "off", autocapitalize: "words", autocorrect: "off", spellcheck: "false", "aria-label": title });
+  const rows = h("div", { class: "pickrows", id: "oppRows" });
+  const scrim = h("div", { class: "scrim", id: "oppPicker" }, h("div", { class: "sheet picker" }, h("div", { class: "phead" }, h("h2", {}, title), h("button", { type: "button", class: "pkx", id: "closeOpp", "aria-label": "Close" }, "\u2715")), h("div", { class: "pickin" }, input), rows));
+  const close = () => scrim.remove();
+  const pick = (name) => {
+    close();
+    onPick(name);
+  };
+  const row = (item, id) => {
+    const text = id === "new" ? `Add "${item.name}" as a new ${noun}` : item.name;
+    const shown = h("span", { class: "nm", "data-full": text }, text);
+    return h("button", { type: "button", class: "prow pickrow" + (fitToRow && id !== "new" ? " oneline" : ""), "data-pick": id, onclick: () => pick(item.name) },
+      fitToRow ? null : id === "new" ? h("div", { class: "av c0" }, h("span", { class: "in" }, "+")) : item.disc ?? rowDisc(item.name, null), // the field picker has no disc (fields are not teams)
+      h("span", { class: "pn" }, shown, item.sub ? h("small", { class: "sub" }, item.sub) : null));
+  };
+  // A name that fits its row is shown whole; only one that does not fit is cut in the middle.
+  const fitNames = () => {
+    for (const el of rows.querySelectorAll(".oneline .nm")) {
+      el.textContent = cutMiddle(el.dataset.full, (text) => {
+        el.textContent = text;
+        return el.scrollWidth <= el.clientWidth;
+      });
+    }
+  };
+  function fill() {
+    const typed = tidyName(input.value);
+    rows.replaceChildren(...(isNew(typed) ? [row({ name: typed }, "new")] : []), ...find(typed).map((item) => row(item, noun)));
+    if (fitToRow && rows.isConnected) {
+      fitNames();
+    }
+  }
+  input.addEventListener("input", fill);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && tidyName(input.value)) {
+      event.preventDefault();
+      const exact = find("").find((t) => t.name.toLowerCase() === tidyName(input.value).toLowerCase());
+      pick(exact ? exact.name : tidyName(input.value)); // Enter does what the first row does
+    }
+  });
+  scrim.querySelector("#closeOpp").addEventListener("click", () => {
+    close();
+    onClose();
+  });
+  input.value = "";
+  document.getElementById("screen").append(scrim);
+  fill();
+  input.focus();
+}
+
+/** GDA-220: the Club select (the phone's own control): "No club" first, then the clubs A-Z. `clubId` is the chosen one, or null. */
+function clubSelect(id, clubs, clubId, onChange) {
+  const chosen = clubOf(clubs, { clubId });
+  const box = h("select", { class: "pick", id, "aria-label": "Club" }, h("option", { value: "", selected: chosen === null }, "No club"), ...sortedClubs(clubs).map((c) => h("option", { value: String(c.id), selected: c.id === chosen }, c.name)));
+  box.addEventListener("change", () => onChange(box.value ? Number(box.value) : null));
+  return box;
+}
+
+/** GDA-221: the round picture at the left of a Clubs row: the club's logo when it has one, otherwise the initials disc as before. */
+function rowDisc(name, logo) {
+  return logo ? teamLogo(name, logo, "rowLogo") : h("div", { class: "av c0" }, h("span", { class: "in" }, initialsFor(name)));
+}
+
+/** One opposition team row: the team's club logo (or initials), the name (bold), its club under it if it has one, a muted ›. The whole row opens Edit team. */
+function teamRow(team, actions, state) {
+  const club = state.clubs.find((c) => c.id === clubOf(state.clubs, team));
+  return h(
+    "button",
+    { type: "button", class: "prow pickrow renameTeam", "data-team-name": team.name, onclick: () => actions.openRenameTeam(team.name) },
+    rowDisc(team.name, club ? logoOfClub(state.clubLogos, club) : null),
+    h("span", { class: "pn" }, team.name, club ? h("small", { class: "sub teamClubName" }, club.name) : null),
+    h("span", { class: "ro" }, "\u203a")
+  );
+}
+
+/** One field row on a club's page: the name (regular) and a muted ›; the whole row opens Edit field. */
+function fieldListRow(field, actions) {
+  return h(
+    "button",
+    { type: "button", class: "setrow rowbtn renameField", "data-field-name": field.name, onclick: () => actions.openRenameField(field.name) },
+    h("span", {}, field.name),
+    h("span", { class: "ro" }, "\u203a")
+  );
+}
+
+/** GDA-220: ☰ > Clubs. The clubs A-Z, one list for all our teams, with Add a club. Played games are never touched (R-C1). */
+function clubsScreen(state, actions) {
+  const clubs = sortedClubs(state.clubs);
+  return {
+    fixed: true, // The list scrolls; + Add a club stays on screen, as on Squad (GDA-224).
+    nodes: [
+      header("Clubs", actions.goHome),
+      h(
+        "div",
+        { class: "list" },
+        clubs.length
+          ? h("div", { id: "clubNames", class: "teamNames" }, ...clubs.map((c) => h("button", { type: "button", class: "prow pickrow", "data-club-id": String(c.id), onclick: () => actions.openClub(c.id) }, rowDisc(c.name, logoOfClub(state.clubLogos, c)), h("span", { class: "pn" }, c.name), h("span", { class: "ro" }, "\u203a"))))
+          : h("p", { id: "noClubs", class: "ro" }, "No clubs yet. Add one to group teams and fields.")
+      ),
+      h("div", { class: "acts" }, h("button", { class: "btn pri", id: "addClub", onclick: actions.openAddClub }, "+ Add a club")),
+      state.clubSheet ? clubSheet(state.clubSheet, state, actions) : null,
+    ],
+  };
+}
+
+/** GDA-168: ☰ > Opposition teams. The current team's list A-Z (R-C7), each with its club if any, Add a team, Edit and Delete. */
+function oppositionScreen(state, actions) {
+  const teams = sortedList(ofOurTeam(state.oppositionTeams, state.currentTeamId));
+  return {
+    fixed: true, // The list scrolls; + Add a team stays on screen, as on Squad (GDA-224).
+    nodes: [
+      header("Opposition teams", actions.goHome),
+      h(
+        "div",
+        { class: "list" },
+        teams.length
+          ? h("div", { id: "teamNames", class: "teamNames" }, ...teams.map((t) => teamRow(t, actions, state)))
+          : h("p", { id: "noTeams", class: "ro" }, "No opposition teams yet. A team you play appears here once its game reaches Full Time, or add one now."),
+      ),
+      h("div", { class: "acts" }, h("button", { class: "btn pri", id: "addOppTeam", onclick: actions.openAddOppTeam }, "+ Add a team")),
+      state.clubSheet ? clubSheet(state.clubSheet, state, actions) : null,
+    ],
+  };
+}
+
+/** GDA-221, GDA-224: the logo row of a club's page: the picture or initials disc; tapping it opens the file picker. Like logoBlock. */
+function clubLogoBlock(club, stored, actions, pending = null, adding = false) {
+  const shown = pending ?? logoOfClub(stored, club); // `pending`: a logo picked on this page, kept only when Save is tapped
+  const picker = h("input", { type: "file", accept: "image/*", id: "clubLogoFile", hidden: true, onchange: () => actions.clubLogoPicked(picker.files[0]) });
+  return h(
+    "div",
+    { class: "photoBlock" },
+    h("button", { type: "button", class: "photoBig", id: "clubLogoDisc", "aria-label": adding ? "Choose logo" : "Change logo", onclick: () => picker.click() }, teamLogo(club.name, shown, "bigLogo"), logoBadge(!!shown)),
+    picker
+  );
+}
+
+/** GDA-220: one club, laid out like Team settings: logo, name (an editable field), its fields, a primary Save, then Delete club. No teams list here. */
+function clubScreen(state, actions) {
+  const adding = state.clubAdding; // Add mode: same page, no Fields and no Delete (the club does not exist yet)
+  const club = adding ? { id: 0, name: state.clubDraft ?? "" } : state.clubs.find((c) => c.id === state.clubId);
+  if (!club) {
+    return clubsScreen(state, actions);
+  }
+  const fields = adding ? [] : fieldsOfClub(state.fields, club.id);
+  const input = h("input", { id: "clubNameInput", type: "text", autocomplete: "off", spellcheck: "false", autocapitalize: "words", class: state.clubError ? "bad" : "" });
+  if (adding) {
+    input.placeholder = "Club name";
+  }
+  input.value = state.clubDraft ?? club.name; // what was typed stays if the page is redrawn before Save (R-C9)
+  input.addEventListener("input", () => actions.clubNameTyped(input.value));
+  return {
+    nodes: [
+      header(adding ? "Add a club" : "Club", actions.openClubs), // Back leaves without saving the name
+      h(
+        "div",
+        { class: "body" },
+        clubLogoBlock(club, state.clubLogos, actions, state.clubPendingLogo, adding),
+        setCard(h("div", { class: "f" }, h("label", { for: "clubNameInput" }, h("span", {}, "Club name")), input, state.clubError ? h("p", { class: "problem", role: "alert" }, state.clubError) : null)),
+        // GDA-158: this club's fields, with Add a field, Edit and Delete.
+        adding ? null : h("div", { class: "swhead" }, "Fields"),
+        adding ? null : fields.length ? h("div", { id: "fieldNames" }, setCard(...fields.map((f) => fieldListRow(f, actions)))) : h("p", { id: "noFields", class: "ro" }, "No fields in this club yet."),
+        adding ? null : h("button", { class: "btn", id: "addField", onclick: actions.openAddField }, "Add a field"),
+        problemLine(state.problem),
+        h("button", { class: "btn pri big", id: "saveClub", onclick: actions.saveClub }, "Save"),
+        adding ? null : h("div", { class: "gapbig" }, h("button", { class: "btn redtext", id: "deleteClub", onclick: actions.askDeleteClub }, "Delete club"))
+      ),
+      state.clubSheet ? clubSheet(state.clubSheet, state, actions) : null,
+    ],
+  };
+}
+
+/** The Add / Edit / Delete sheets for teams and clubs. */
+function clubSheet(sheet, state, actions) {
+  const sheetOf = (...kids) => h("div", { class: "scrim", id: "clubSheet" }, h("div", { class: "sheet" }, ...kids));
+  if (sheet.mode === "delete") {
+    return sheetOf(
+      h("h2", {}, `Delete ${sheet.name}?`),
+      h("p", {}, "Games already played keep the name. It only leaves this list."),
+      problemLine(sheet.problem),
+      h("button", { class: "btn del", id: "confirmDeleteOppTeam", onclick: actions.confirmDeleteOppTeam }, "Delete"),
+      h("button", { class: "btn", id: "cancelClubSheet", onclick: actions.cancelClubSheet }, "Cancel")
+    );
+  }
+  if (sheet.mode === "deleteClub") {
+    const club = state.clubs.find((c) => c.id === state.clubId);
+    return sheetOf(
+      h("h2", {}, `Delete ${club?.name ?? "club"}?`),
+      h("p", { id: "deleteClubText" }, "Its opposition teams will become \"no club\". Games already played keep their names."),
+      problemLine(sheet.problem),
+      h("button", { class: "btn del", id: "confirmDeleteClub", onclick: actions.confirmDeleteClub }, "Delete club"),
+      h("button", { class: "btn", id: "cancelClubSheet", onclick: actions.cancelClubSheet }, "Cancel")
+    );
+  }
+  if (sheet.mode === "deleteField") {
+    return sheetOf(
+      h("h2", {}, `Delete ${sheet.name}?`),
+      h("p", {}, "Games already played keep the field name. It only leaves this list."),
+      problemLine(sheet.problem),
+      h("button", { class: "btn del", id: "confirmDeleteField", onclick: actions.confirmDeleteField }, "Delete"),
+      h("button", { class: "btn", id: "cancelClubSheet", onclick: actions.cancelClubSheet }, "Cancel")
+    );
+  }
+  // GDA-224: Add / Edit sheets: title and X, one labelled card (Name, and Club for a team), Add or Save, then Delete (edit only). No Cancel: the X closes.
+  const isField = sheet.mode === "addField" || sheet.mode === "renameField";
+  const input = h("input", { id: "clubName", type: "text", autocomplete: "off", autocapitalize: "words", autocorrect: "off", spellcheck: "false", "aria-label": (isField ? "Field" : "Team") + " name" });
+  input.value = sheet.draft ?? (sheet.mode === "rename" ? sheet.name : "");
+  const title = { add: "Add a team", rename: "Edit team", addField: "Add a field", renameField: "Edit field" }[sheet.mode];
+  const adding = sheet.mode === "add" || sheet.mode === "addField";
+  const remove = h("button", { class: "btn redtext gapbig", id: "deleteFromSheet", onclick: () => (sheet.mode === "renameField" ? actions.askDeleteField(sheet.name) : actions.askDeleteOppTeam(sheet.name)) }, "Delete");
+  return sheetOf(
+    sheetHead(title, actions.cancelClubSheet, "clubSheetX"),
+    setCard(
+      h("div", { class: "f" }, h("label", { for: "clubName" }, h("span", {}, "Name")), input),
+      isField ? null : h("div", { class: "f" }, h("label", { for: "teamClub" }, h("span", {}, "Club")), clubSelect("teamClub", state.clubs, sheet.clubId ?? null, (id) => { sheet.clubId = id; }))
+    ),
+    problemLine(sheet.problem),
+    h("button", { class: "btn pri", id: "confirmClubName", onclick: actions.confirmClubSheet }, adding ? "Add" : "Save"),
+    adding ? null : remove
+  );
 }
 
 /**
@@ -833,18 +1166,19 @@ function newGameScreen(state, actions) {
             : [
                 detailEditor(game, "date", "Date", { type: "date" }, actions),
                 detailEditor(game, "kickOff", "Kick-off", { type: "time" }, actions),
-                detailEditor(game, "opposition", "Opposition", { type: "text", autocomplete: "off", autocapitalize: "words", autocorrect: "off", spellcheck: "false" }, actions),
+                // Same picker button and sheet as New game (oppositionPickerSetup). The game keeps its own copy of the name (R-C1).
+                detailPicker({ id: "ng-opposition", label: "Opposition", value: game.opposition, empty: "Choose or type a team", setup: () => oppositionPickerSetup(state), onChoose: (name) => actions.changeDetails({ opposition: name }) }),
               ]),
           // GDA-105: Home / Away and Field are changed here (they used to be in the cog sheet); locked after Full Time.
           ...(finished
             ? [factRow("Home or away", game.venueTag || "Not set", "ngVenueTag"), factRow("Field", game.venue || "Not set", "ngVenue")]
-            : venueEditor(game, actions))
+            : venueEditor(game, state, actions))
         ),
         setCard(
           factRow("Half length", `${halfOf(game)} min`, "halfInfo"),
           // GDA-210: the rotation length picker (same picker and limits as the old cog sheet), read-only once the game is saved.
           finished
-            ? factRow("Rotation", rotationText(rotationSecondsOf(game)), "ngRotation")
+            ? factRow("Rotation length", rotationText(rotationSecondsOf(game)), "ngRotation")
             : h("div", { class: "setrow" }, h("span", {}, "Rotation length"), rotationPicker(clampRotation(game.rotationMinutes ?? 6, halfOf(game)), snappedSeconds(game.rotationExtraSeconds, clampRotation(game.rotationMinutes ?? 6, halfOf(game)), halfOf(game)), halfOf(game), actions.setRotation)),
           formationRow(game, actions),
           hereRow(state, game, actions),
@@ -995,7 +1329,7 @@ function lineUpRow(title, rowClass, players, state, canMove, benchTimers = false
   const slots = players.map((player) => playerSlot(player, state, canMove, false, benchTimers, false, dims));
   // An empty BENCH row keeps its normal height (Ben, 2026-11-14): one invisible stand-in slot, built like a real one,
   // so the row measures the same with or without players. It carries no player id, so it can't be dragged or tapped.
-  if (title === "BENCH" && slots.length === 0) {
+  if ((title === "BENCH" || title === "ABSENT") && slots.length === 0) { // GDA-62 fix-up: ABSENT keeps full height too
     const ghost = playerSlot({ id: "", name: "Bench" }, state, false, false, false, false, dims);
     ghost.removeAttribute("data-player");
     ghost.classList.add("ghost");
@@ -1070,10 +1404,9 @@ function planBody(game, view, state, actions, { editable, firstHalf, note, overl
   if (firstHalf && state.listView) {
     return h("div", { class: "lu setup" }, seasonList(state, game, actions));
   }
-  // GDA-48 (Ben, after Gate R): the 2nd half plan has the switch too; its List is this game's Interchange history, with the plan's bench under it.
+  // GDA-48 (Ben, after Gate R): the 2nd half plan has the switch too; its List is this game's Interchange history (no bench, GDA-218).
   if (!firstHalf && state.listView) {
-    const [, bench] = pitchAndBench(view, state, editable, crowded, false, false, null, null);
-    return h("div", { class: "lu" }, historyList(state, game, actions, overlay), bench);
+    return h("div", { class: "lu" }, historyList(state, game, actions, overlay)); // GDA-218: List view hides the bench as well as the pitch
   }
   // GDA-57: before kick-off the circles of players who are here carry the season chart (Absent circles do not: their row is built without it).
   // Before kick-off the 2nd half plan shows it too (GDA-109); once the game has kicked off the half time plan has none.
@@ -1249,7 +1582,27 @@ function hereDraftPicker(state, actions) {
 }
 
 /**
- * GDA-199: one editable game detail (date, kick-off, opposition), same inputs as the New game form. Saved when the
+ * One picker row on the Game details page of a game that already exists (Opposition, Field): the same button and the same picker
+ * sheet as New game's pickRow (`setup` gives the sheet's rows and rules). A pick is saved at once through `onChoose`.
+ */
+function detailPicker({ id, label, value, empty, setup, onChoose }) {
+  const button = h("button", { type: "button", id, class: "pick" + (value ? "" : " empty") }, value || empty);
+  button.addEventListener("click", () => {
+    openPicker({
+      ...setup(),
+      onPick: (name) => {
+        button.textContent = name;
+        button.classList.remove("empty");
+        onChoose(name);
+      },
+      onClose: () => {},
+    });
+  });
+  return h("div", { class: "f" }, h("label", { for: id }, h("span", {}, label)), button);
+}
+
+/**
+ * GDA-199: one editable game detail (date, kick-off), same inputs as the New game form. Saved when the
  * field is left; a blank value is not saved and the saved one is shown again.
  */
 function detailEditor(game, key, label, inputProps, actions) {
@@ -1273,13 +1626,11 @@ function detailEditor(game, key, label, inputProps, actions) {
  * saved at once. An older game shows its old venue text in Field and has no tag chosen.
  * (The sheet only opens on the game screens, never after Full Time.)
  */
-function venueEditor(game, actions) {
-  const input = h("input", { id: "i-detField", type: "text", autocomplete: "off", autocapitalize: "words", autocorrect: "off", spellcheck: "false", "aria-label": "Field" });
-  input.value = game.venue ?? "";
-  input.addEventListener("input", () => actions.changeVenue({ venue: input.value }));
+function venueEditor(game, state, actions) {
   return [
     h("div", { class: "setrow" }, h("span", {}, "Home or away"), venueTagChoice(game.venueTag ?? "", (tag) => actions.changeVenue({ venueTag: tag }))),
-    h("div", { class: "f" }, h("span", {}, "Field"), input),
+    // Same picker button and sheet as New game (fieldPickerSetup). Read the game afresh when it opens, so a tag changed a moment ago counts.
+    detailPicker({ id: "i-detField", label: "Field", value: game.venue ?? "", empty: "Choose or type a field", setup: () => { const now = openGame(state) ?? game; return fieldPickerSetup(state, now.venueTag ?? "", now.opposition); }, onChoose: (name) => actions.changeVenue({ venue: name }) }),
   ];
 }
 
@@ -1411,6 +1762,11 @@ let currentLogos = {};
 export function setLogos(logos) {
   currentLogos = logos;
 }
+// GDA-221: the logo of an opposition team's club, looked up by the team's name (null = show initials). Set by main.js.
+let clubLogoFor = () => null;
+export function setClubLogoLookup(fn) {
+  clubLogoFor = fn;
+}
 
 /** GDA-214: how long a press must last to count as a hold (a check accepts 500 to 800 ms). */
 const HOLD_MS = 600;
@@ -1516,7 +1872,7 @@ function gameHead(state, actions, { label, clock, over = false, chip = null, nex
   const parts = [
     h("span", { class: "side l" }, teamLogo(usName, currentLogos[team?.id]), h("span", { class: "tn" }, usName)),
     h("span", { class: "mid" }, h("span", { class: "tg", id: "scoreUs" }, String(score.us)), h("span", { class: "dash", "aria-hidden": "true" }, "\u2013"), h("span", { class: "tg", id: "scoreThem" }, String(score.them))),
-    h("span", { class: "side r" }, h("span", { class: "tn" }, game.opposition), teamLogo(game.opposition, null)),
+    h("span", { class: "side r" }, h("span", { class: "tn" }, game.opposition), teamLogo(game.opposition, clubLogoFor(game.opposition))),
   ];
   const card = tapScore && canAddGoal(game)
     ? h("button", { ...scoreFlashProps("scard"), id: "score", "aria-label": `${usName} ${score.us}, ${game.opposition} ${score.them}. Who scored?`, onclick: actions.openGoalDialog }, ...parts)
@@ -1573,7 +1929,7 @@ function runningHalf(state, actions, half) {
 }
 
 /**
- * GDA-48: the pitch and bench of a running half, or (List view) the Interchange history in the pitch's place with the same bench under it.
+ * GDA-48: the pitch and bench of a running half, or (List view) the Interchange history in the pitch's place; the bench is hidden too (GDA-218).
  * The swap pill and Settings stay in their corners in both views, so Swap works in either; the view never changes by itself.
  */
 function gameBody(view, state, game, actions, live) {
@@ -1581,8 +1937,7 @@ function gameBody(view, state, game, actions, live) {
   if (!state.listView) {
     return pitchAndBench(view, state, live, view.bench.length > 6, true, false, pill, actions, viewSwitch(state, actions));
   }
-  const [, bench] = pitchAndBench(view, state, live, view.bench.length > 6, true, false, null, null);
-  return [historyList(state, game, actions, pill), bench];
+  return [historyList(state, game, actions, pill)]; // GDA-218: no bench in List view (bench times keep counting underneath)
 }
 
 /** The 1st Half and 2nd Half screens: Not started, In progress or Ended, whichever the saved game says. */
@@ -1620,7 +1975,7 @@ function goalDialog(state, game, actions) {
     // GDA-108: opens the Summary (the clock keeps running); Back there returns to the game with this pop-up closed.
     headAction: canCorrectFinished(game) ? null : h("button", { class: "pkx txt", id: "openSummary", onclick: actions.openSummary }, "Summary"), // GDA-155: on a finished game you are already on Full Time
     gridTail: ownGoal,
-    middle: h("div", { class: "gagainst" }, h("button", { class: "btn", id: "goalThem", onclick: actions.goalAgainst }, "Opposition goal")),
+    middle: h("div", { class: "gagainst" }, h("button", { class: "btn pri", id: "goalThem", onclick: actions.goalAgainst }, "Opposition goal")),
     footer: h(
       "div",
       { class: "pfoot" },
@@ -1882,7 +2237,7 @@ function fullTimeSheet(actions) {
       "div",
       { class: "sheet" },
       h("h2", {}, "End the game?"),
-      h("p", {}, "It can't be reopened."),
+      h("p", {}, "It can't be restarted. Goals can still be edited."),
       h("button", { class: "btn pri", id: "confirmFullTime", onclick: actions.fullTime }, "End game and save"),
       h("button", { class: "btn", id: "cancelFullTime", onclick: actions.cancelFullTime }, "Cancel")
     )
@@ -1892,7 +2247,7 @@ function fullTimeSheet(actions) {
 /** GDA-166: the score panel: our logo above our name (left), the score (middle), their logo above their name (right). */
 function scorePanel(ourName, ourLogo, theirName, score) {
   const side = (name, logo) => h("div", { class: "pt2" }, teamLogo(name, logo), h("div", { class: "ptn" }, name));
-  return h("div", { class: "card pb", id: "scorePanel" }, side(ourName, ourLogo), h("div", { class: "pm", id: "finalScore" }, `${score.us} - ${score.them}`), side(theirName, null));
+  return h("div", { class: "card pb", id: "scorePanel" }, side(ourName, ourLogo), h("div", { class: "pm", id: "finalScore" }, `${score.us} - ${score.them}`), side(theirName, clubLogoFor(theirName)));
 }
 
 /**
@@ -2061,7 +2416,7 @@ function tallyAndSwaps(state, game, actions) {
     "table",
     { class: "tally", id: "tally" },
     h("thead", {}, h("tr", {}, ...TALLY_COLUMNS.map(heading))),
-    h("tbody", {}, ...rows.map((r) => h("tr", { "data-id": String(r.id) }, h("td", {}, r.name), h("td", { class: "n" }, String(r.rotations)), h("td", { class: "n", "data-sec": "1" }, benchPill(r.seconds)))))
+    h("tbody", {}, ...rows.map((r) => h("tr", { "data-id": String(r.id), "data-open": String(r.id) }, h("td", {}, r.name), h("td", { class: "n" }, String(r.rotations)), h("td", { class: "n", "data-sec": "1" }, benchPill(r.seconds)))))
   );
   const swaps = interchangeRows(game, events);
   const list = swaps.length === 0
@@ -2138,7 +2493,7 @@ const AREA_HEADINGS = { name: "Name", Goal: "Keeper", Defence: "Defence", Midfie
 
 /**
  * List view before kick-off (GDA-48): every player with the share of halves they played in each area (GDA-173 works the
- * numbers out), A to Z until a heading is tapped. A dash and an empty bar for no halves played; nobody coloured or ranked.
+ * numbers out), A to Z until a heading is tapped. A dash and no level column for no halves played; nobody coloured or ranked.
  */
 function seasonList(state, game, actions, { tabs = null, pill = null } = {}) {
   const totals = seasonTotals({ games: state.games, players: state.players, eventsByGame: state.seasonEvents ?? {} });
@@ -2161,9 +2516,10 @@ function seasonList(state, game, actions, { tabs = null, pill = null } = {}) {
       h("button", { type: "button", class: "sorter", "data-col": column, onclick: () => actions.sortSeason(column) }, AREA_HEADINGS[column], h("span", { class: "so", "aria-hidden": "true" }, sorted ? (sort.descending ? "\u25bc" : "\u25b2") : ""))
     );
   };
-  const cell = (percent) =>
-    h("td", {}, h("span", { class: "pp" }, percent === null ? "\u2013" : `${percent}%`), h("span", { class: "tr" }, percent === null ? null : h("b", { style: `width: ${percent}%` })));
-  const row = (r) => h("tr", { "data-id": String(r.id) }, h("td", { class: "who" }, r.name), ...LIST_COLUMNS.slice(1).map((area) => cell(r.percent[area])));
+  // GDA-218: one level column and, after it, the % (same l0..l3 look as the line-up chart); a dash has no column
+  const cell = (percent, level) =>
+    h("td", {}, percent === null ? h("span", { class: "pp" }, "\u2013") : h("div", { class: "pc" }, h("span", { class: "lv", "aria-hidden": "true" }, h("i", { class: `l${level}` })), h("span", { class: "pp" }, `${percent}%`)));
+  const row = (r) => h("tr", { "data-id": String(r.id), "data-open": String(r.id) }, h("td", { class: "who" }, r.name), ...LIST_COLUMNS.slice(1).map((area) => cell(r.percent[area], r.level[area])));
   const table = h(
     "table",
     { class: "season", id: "seasonTable" },
@@ -2450,6 +2806,7 @@ function historyResults(state, actions) {
         "li",
         { "data-id": String(r.id), class: "resRow", "data-game": r.id, role: "button", tabindex: "0", onclick: () => actions.viewGame(r.id) },
         h("span", { class: "hd" }, formatShortDate(r.date)),
+        teamLogo(r.opposition, clubLogoFor(r.opposition), "rowLogo"),
         h("span", { class: "ho" }, `v ${r.opposition}`, side ? h("span", { class: "ha" }, side) : null),
         h("span", { class: "hr " + r.letter, title: RESULT_WORDS[r.letter], "aria-label": RESULT_WORDS[r.letter] }, r.letter),
         h("span", { class: "hs" }, `${r.us}\u2013${r.them}`)
@@ -2458,10 +2815,81 @@ function historyResults(state, actions) {
   );
 }
 
+/**
+ * Move and zoom (GDA-119): the picked photo behind a circle, a zoom slider, Cancel and Save.
+ * state.crop holds the picture and where it sits; a drag or the slider updates it and moves the
+ * picture directly (no redraw), so a finger never loses the photo it is dragging.
+ */
+let cropReplace = null;
+window.addEventListener("resize", () => cropReplace?.());
+function cropScreen(state, actions) {
+  const crop = state.crop;
+  const { width, height } = crop.bitmap;
+  const canvas = previewCanvas(crop.bitmap);
+  canvas.style.width = width + "px"; // Shown at the picture's own size; the transform below scales it.
+  canvas.style.height = height + "px";
+  const ring = h("div", { class: "cropRing" });
+  const stage = h("div", { class: "cropStage", id: "cropStage" }, canvas, ring, h("div", { class: "cropHint" }, "Drag to move"));
+  const slider = h("input", { type: "range", id: "cropZoom", min: "1", max: String(MAX_ZOOM), step: "0.01", value: String(crop.zoom), "aria-label": "Zoom" });
+  // Puts the picture where crop says, relative to the circle's centre.
+  const place = () => {
+    const scale = baseScale(width, height, crop.ring) * crop.zoom;
+    // Measured from the ring itself, so the photo and the circle can never disagree about where the centre is.
+    const x = ring.offsetLeft + ring.offsetWidth / 2 + crop.ox - (width * scale) / 2;
+    const y = ring.offsetTop + ring.offsetHeight / 2 + crop.oy - (height * scale) / 2;
+    canvas.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  };
+  const measure = () => {
+    crop.ring = ring.offsetWidth;
+    Object.assign(crop, zoomAbout(crop, crop.zoom, width, height, crop.ring));
+    place();
+  };
+  cropReplace = place; // The phone turning or the screen resizing re-places the photo under the ring.
+  slider.addEventListener("input", () => {
+    Object.assign(crop, zoomAbout(crop, Number(slider.value), width, height, crop.ring));
+    place();
+  });
+  let drag = null; // One finger only; a second finger (pinch) is ignored.
+  stage.addEventListener("pointerdown", (event) => {
+    if (drag) {
+      return;
+    }
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from: { ...crop } };
+    stage.setPointerCapture(event.pointerId);
+  });
+  stage.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.id) {
+      return;
+    }
+    Object.assign(crop, dragBy(drag.from, event.clientX - drag.x, event.clientY - drag.y, width, height, crop.ring));
+    place();
+  });
+  const end = (event) => {
+    if (drag && event.pointerId === drag.id) {
+      drag = null;
+    }
+  };
+  stage.addEventListener("pointerup", end);
+  stage.addEventListener("pointercancel", end);
+  return {
+    fixed: true,
+    nodes: [
+      header("Move and zoom", actions.cancelCrop),
+      stage,
+      h("div", { class: "cropZoom" }, slider),
+      h("div", { class: "cropBtns" }, h("button", { class: "btn", id: "cropCancel", onclick: actions.cancelCrop }, "Cancel"), h("button", { class: "btn pri", id: "cropSave", onclick: actions.saveCrop }, "Save")),
+    ],
+    after: measure,
+  };
+}
+
 const SCREENS = {
   home: homeScreen,
   squad: squadScreen,
   history: historyScreen,
+  clubs: clubsScreen,
+  opposition: oppositionScreen,
+  club: clubScreen,
   add: addScreen,
   edit: editScreen,
   createGame: createGameScreen,
@@ -2478,7 +2906,7 @@ const SCREENS = {
 /** Replaces what is on screen with the screen named in state.screen. */
 export function drawScreen(state, actions) {
   lastActions = actions;
-  const view = SCREENS[state.screen](state, actions);
+  const view = state.crop ? cropScreen(state, actions) : SCREENS[state.screen](state, actions); // GDA-119: Move and zoom opens over the edit screen
   document.getElementById("screen").replaceChildren(...view.nodes.filter((n) => n != null)); // GDA-79: a closed sheet is null; never print it as text
   document.getElementById("frame").className = view.fixed ? "fix" : "flow";
   document.body.classList.toggle("lock", Boolean(view.fixed));

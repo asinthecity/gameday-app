@@ -43,6 +43,9 @@
   --edge-upcoming: #CDBDFF; /* its 1px lilac edge */
   --shadow-fab: 0 4px 12px rgba(55, 0, 60, .35); /* the floating "+ New game" pill */
   --scrim: rgba(17, 20, 24, .5);
+  --tip-dim: rgba(55, 0, 60, .22); /* GDA-212: the screen dimmed round a tip's ring (ink at 22%) */
+  --tip-finger: rgba(55, 0, 60, .3); /* the faint fingertip dot in the drag animation (ink at 30%) */
+  --tip-loop: 2.6s;            /* one run of the drag animation (2.4 to 2.8 s asked for) */
   --shadow: rgba(17, 20, 24, .32);
   --glow-white: rgba(255, 255, 255, .9); /* soft halo around the team crest on Home's band */
   --shadow-menu: 0 12px 32px rgba(55, 0, 60, .25); /* top menu and card menu pop-overs */
@@ -71,8 +74,8 @@
      screens.js reads these to draw the rings, so there is one source. Taller phones get bigger circles; see the two
      @media blocks at the bottom of this file. Small-phone values are the ones before GDA-118 except the 4-row pitch. */
   /* GDA-57: season chart on the line-up circles before kick-off (docs/discovery/12-fpl-style.md, option D "Shade") */
-  --chart-l1: #9B7BFF;         /* level 1, up to a third of halves: 3.15:1 on white (level is also told by height) */
-  --chart-l2: #6A4BE0;         /* level 2: 5.7:1 */
+  --chart-l1: #B09AFF;         /* level 1, up to a third of halves: 2.4:1 on white (under 3:1; height carries the level) */
+  --chart-l2: #5A33C8;         /* level 2: 7.7:1 */
   --chart-l3: var(--ink);      /* level 3: 17.1:1 */
   --chart-l0: var(--muted);    /* level 0: the 1 px baseline only */
   --chart-col: 7px;            /* column width */
@@ -160,6 +163,7 @@
   --s393: 393px;
   --s852: 852px;
   --s232: 232px;
+  --s300: 300px;               /* GDA-119: the circle on the Move and zoom screen */
   --slide-time: 0.25s;
 }
 

@@ -58,16 +58,25 @@ import { exportCsv, exportFileName, exportRows, EXPORT_FAILED, NOTHING_TO_EXPORT
 import { shareFile } from "./share-file.js";
 import { backupFileName, BACKUP_FAILED, makeBackup, parseBackup, RESTORE_BUSY, RESTORE_FAILED } from "./backup-rules.js";
 import { askToKeepDataOnce } from "./persistence.js";
-import { drawClock, drawLineUpActions, drawPairLines, drawScreen, screenHalf, setLogos, setPhotos, startScoreFlash } from "./screens.js";
-import { shrinkPhoto } from "./photo-image.js";
-import { PHOTO_PROBLEM } from "./photo-rules.js";
+import { drawClock, drawLineUpActions, drawPairLines, drawScreen, screenHalf, setClubLogoLookup, setLogos, setPhotos, startScoreFlash } from "./screens.js";
+import { shrinkPhoto, loadPhotoBitmap, cropPhoto } from "./photo-image.js";
+import { PHOTO_PROBLEM, cropSource, startCrop } from "./photo-rules.js";
 import { loadPhotos, removePhoto, savePhoto } from "./photo-store.js";
+import { addByHand, ofOurTeam, removeTeam, renameTeam } from "./opposition-rules.js";
+import { loadClubs, loadFields, saveFields, loadOpposition, giveOppositionOwners, saveClubs, saveOpposition, deleteClubEverywhere } from "./opposition-store.js";
+import { addClub, renameClub } from "./club-rules.js";
+import { addFieldByHand, removeField, renameField } from "./field-rules.js";
 import { loadLogos, removeLogo, saveLogo } from "./logo-store.js";
+import { loadClubLogos, saveClubLogos } from "./club-logo-store.js";
+import { logoForOpposition, renamedClubLogo, withClubLogo, withoutClubLogo } from "./club-logo-rules.js";
 import { cleanName } from "./squad-rules.js";
 import { addPlayer, loadSquad, removePlayer, renamePlayer } from "./squad-store.js";
 import { addTeam, archiveTeam, bringBackTeam, deleteTeam, loadTeams, removeOldSheetSetting, switchTeam, updateTeam } from "./team-store.js";
 import { rememberFirstTeamId, canSwitchTeams, cleanTeamForm, deleteRefusal, newGameFormFor, teamFormValues, teamValuesToSave } from "./team-rules.js";
 import { applyUpdate, currentUpdateNotice, startUpdates } from "./updates.js";
+import { loadSeen, loadTourOff, restartTour, runFirstOpen, saveSeen, saveTourOff } from "./tour-store.js"; // GDA-212: the App tour
+import { metaWithFlag, withSeen } from "./tour-rules.js";
+import { drawTip, drawWelcome } from "./tips.js";
 
 const SAVE_PROBLEM = "That did not save. Please try again.";
 const FULL_TIME_PROBLEM = "Not saved. The game is still open. Tap End game and save to try again.";
@@ -92,6 +101,7 @@ const state = {
   gameId: null, // The game whose line-up is open.
   viewId: null, // GDA-100: the finished game being looked at from Home. Never saved; gameId (a game in progress) is not touched.
   editId: null,
+  crop: null, // GDA-119: the open Move and zoom screen (picture, position), or null
   photos: {}, // playerId -> small photo, kept on this phone only (GDA-52).
   logos: {}, // teamId -> small logo, kept on this phone only (GDA-126).
   addCameFrom: "home",
@@ -105,14 +115,14 @@ const state = {
   goalRemoveAsk: null, // GDA-94: the goal whose "Remove this goal?" confirm is showing. Never saved.
   interchange: null, // GDA-121: { events } read when Interchange history opens. Never saved.
   interchangeBack: null, // The screen Interchange history returns to. Never saved.
-  tallySort: { column: "name", descending: false }, // The bench time table's sort. Not remembered.
+  tallySort: { column: "name", descending: false }, // The bench time table's sort. GDA-223: kept in memory while the app is open (not saved to the phone).
   listTab: "game", // GDA-213: the tab of a game's List view ("game" = Interchange history, "season" = Season positions). Never saved; opens on "game".
   listView: false, // GDA-48: the line-up / game shows the List instead of the Pitch. Never saved; every screen opens on the Pitch.
   seasonMode: "halves", // GDA-176/109: halves or minutes, one choice shared by the season List and the player profile; remembered on the phone (meta "seasonMode"), halves the first time
   seasonEvents: {}, // GDA-176: saved events by game, read when the List opens (for minutes)
   historyTab: "results", // GDA-187: the season tabs ("players" or "results"), on Season history and (GDA-185) on Home. Home and Season history both open on Results. Not remembered.
   historySort: { column: "name", descending: false }, // GDA-187: its player table's sort. Not remembered.
-  seasonSort: { column: "name", descending: false }, // GDA-48: the season List's sort. Not remembered.
+  seasonSort: { column: "name", descending: false }, // GDA-48: the season List's sort. GDA-223: kept in memory while the app is open (not saved to the phone).
   summaryBack: null, // The game screen the mid-game Summary returns to (GDA-108). Never saved.
   noteFor: null, // The player whose hold sheet is open (GDA-81), or null. Never saved.
   noteDraft: null, // What is typed in the note box, until Done (null = not typed yet). Never saved.
@@ -131,12 +141,25 @@ const state = {
   deleteTeamOpen: false, // The "Delete team?" confirm. Never saved.
   menuId: null, // The game whose ⋯ menu is open. Never saved.
   topMenuOpen: false, // The ☰ menu on Home. Never saved.
+  oppositionTeams: [], // GDA-168: the remembered opposition teams of ALL our teams, [{ name, teamId, clubId? }]. Saved in meta; filled at Full Time (R-C2). Screens use only the current team's (R-C7).
+  fields: [], // GDA-158: the remembered fields, [{ name, clubId? }]. Saved in meta; filled at Full Time (R-C2).
+  clubs: [], // GDA-220: the clubs, [{ id, name }]. Saved in meta.
+  clubLogos: {}, // GDA-221: clubId -> { name, data }, kept on this phone only (not in Back up data).
+  clubAdding: false, // The club page is in Add mode (no club yet). Never saved.
+  clubPendingLogo: null, // A logo picked in Add mode, kept until Save. Never saved.
+  clubId: null, // GDA-220: the club open on the Club screen. Never saved.
+  clubDraft: null, // The club name as typed on its page, until Save (R-C9). null = not edited. Never saved.
+  clubError: "", // A refusal of the typed club name (empty, or another club has it). Never saved.
+  clubSheet: null, // GDA-168: the Add / Rename / Delete sheet on the Clubs screen: { mode, name, problem }. Never saved.
   teamListOpen: false, // The team list under Home's team line (GDA-157). Never saved.
   fullTimeAsk: false, // "End the game?" is showing on Full Time. Never saved.
   archiveId: null, // The finished game being asked about ("Archive?"). Never saved.
   restoreAsk: false, // "Restore will replace all data?" is showing. Never saved.
   deleteId: null, // The not-started game being asked about ("Delete?"). Never saved.
   updateNotice: currentUpdateNotice(),
+  tourOff: false, // GDA-212: the coach chose "Explore on my own": no tips until App tour (saved, meta "tourOff").
+  welcomeOpen: false, // GDA-212: the full-screen welcome is showing (first open, or App tour). Never saved: it shows once.
+  tourSeen: [], // GDA-212: the tip numbers closed with Got it (saved on the phone, meta "tourSeen").
 };
 
 // The current team's squad and games (never another team's).
@@ -161,12 +184,38 @@ async function loadEverything() {
   state.photos = await loadPhotos(db);
   setPhotos(state.photos);
   state.logos = await loadLogos(db);
+  state.clubLogos = loadClubLogos(); // GDA-221
   setLogos(state.logos);
   state.games = await gamesNow();
   state.seasonMode = (await getMeta(db, SEASON_MODE_KEY)) === "minutes" ? "minutes" : "halves"; // GDA-109
+  state.tourSeen = await loadSeen(db); // GDA-212
+  state.tourOff = await loadTourOff(db);
+  await giveOppositionOwners(db, state.currentTeamId); // R-C8: once; older entries with no owning team get one
+  await refreshRememberedLists();
+  state.clubs = await loadClubs(db); // GDA-220
+}
+
+/** Reads the remembered opposition teams and fields again. Needed after Full Time, which adds to them in the database (the empty-list bug, version 138). */
+async function refreshRememberedLists() {
+  state.oppositionTeams = await loadOpposition(db); // GDA-168
+  state.fields = await loadFields(db); // GDA-158
 }
 
 const LOGO_PROBLEM = "Couldn't save the logo";
+
+/** GDA-221: saves the club logos on this phone, then uses them. If the phone refuses, the old ones stay. */
+function keepClubLogos(next) {
+  try {
+    saveClubLogos(next);
+    state.clubLogos = next;
+  } catch (error) {
+    console.warn("Club logos not saved", error);
+    state.problem = LOGO_PROBLEM;
+  }
+}
+
+// The screens ask for an opposition team's logo by name; the answer follows the club link, so it is always current.
+setClubLogoLookup((name) => logoForOpposition(name, ofOurTeam(state.oppositionTeams, state.currentTeamId), state.clubs, state.clubLogos));
 
 /** Writes the form's logo choice for a team that is already saved. Finishes with a message if it failed, else nothing. */
 async function applyLogo(teamId, logo) {
@@ -220,6 +269,8 @@ async function saveTeamThenHome(save) {
 function draw() {
   state.updateNotice = currentUpdateNotice();
   drawScreen(state, actions);
+  drawWelcome(state, actions); // GDA-212: the first-open welcome, over whatever screen is under it
+  drawTip(state, actions); // GDA-212: at most one tip, only on the Demo team; it changes no data
 }
 
 function goTo(screen) {
@@ -244,6 +295,7 @@ function goTo(screen) {
   state.noteFor = null;
   state.noteDraft = null;
   state.potdOpen = false;
+  state.clubSheet = null;
   if (screen !== "fullTime") {
     state.justSaved = false; // The "Game saved" line goes once I leave Full Time.
   }
@@ -320,17 +372,25 @@ async function changePhoto(file) {
     return; // The picker was cancelled: nothing changes.
   }
   const playerId = state.editId;
+  if (file !== "remove") {
+    // GDA-119: a picked photo opens Move and zoom; nothing is stored until Save is tapped there.
+    try {
+      const bitmap = await loadPhotoBitmap(file);
+      state.crop = { bitmap, playerId, typed: document.getElementById("nm")?.value ?? "", ring: 0, ...startCrop() };
+      state.problem = "";
+      draw();
+    } catch (error) {
+      console.warn("Photo not read", error);
+      state.problem = PHOTO_PROBLEM;
+      drawKeepingTypedName();
+    }
+    return;
+  }
   saving = true;
   try {
     const next = { ...state.photos };
-    if (file === "remove") {
-      await removePhoto(db, playerId);
-      delete next[playerId];
-    } else {
-      const data = await shrinkPhoto(file);
-      await savePhoto(db, playerId, data);
-      next[playerId] = data;
-    }
+    await removePhoto(db, playerId);
+    delete next[playerId];
     state.photos = next;
     setPhotos(next);
     state.problem = "";
@@ -339,6 +399,43 @@ async function changePhoto(file) {
     state.problem = PHOTO_PROBLEM;
   }
   saving = false;
+  drawKeepingTypedName();
+}
+
+/** Leaves Move and zoom for the edit screen, with the name box as it was. */
+function closeCrop() {
+  const { bitmap, typed } = state.crop;
+  bitmap.close();
+  state.crop = null;
+  draw();
+  const box = document.getElementById("nm");
+  if (box) {
+    box.value = typed;
+    box.dispatchEvent(new Event("input")); // Keeps Save available or unavailable to match.
+  }
+}
+
+/** Save on Move and zoom: stores the part of the photo inside the circle. Only the photo is written. */
+async function saveCrop() {
+  const crop = state.crop;
+  if (!crop || saving) {
+    return;
+  }
+  saving = true;
+  let problem = "";
+  try {
+    const data = cropPhoto(crop.bitmap, cropSource(crop, crop.bitmap.width, crop.bitmap.height, crop.ring));
+    await savePhoto(db, crop.playerId, data);
+    const next = { ...state.photos, [crop.playerId]: data };
+    state.photos = next;
+    setPhotos(next);
+  } catch (error) {
+    console.warn("Photo not saved", error);
+    problem = PHOTO_PROBLEM;
+  }
+  saving = false;
+  closeCrop();
+  state.problem = problem;
   drawKeepingTypedName();
 }
 
@@ -644,6 +741,215 @@ const actions = {
     state.historySort = { column: "name", descending: false };
     goTo("history");
   }),
+  // GDA-220: ☰ > Clubs, the clubs A-Z, shared by all our teams.
+  openClubs: tap(() => {
+    state.topMenuOpen = false;
+    state.clubDraft = null;
+    state.clubError = "";
+    goTo("clubs");
+  }),
+  // GDA-168: ☰ > Opposition teams, the current team's list A-Z. Add, edit and delete change only this list, never a played game (R-C1, R-C7).
+  openOppositionTeams: tap(() => {
+    state.topMenuOpen = false;
+    goTo("opposition");
+  }),
+  openAddOppTeam: tap(() => {
+    state.clubSheet = { mode: "add", name: "", clubId: null, problem: "" };
+    draw();
+  }),
+  openRenameTeam: tap((name) => {
+    const team = ofOurTeam(state.oppositionTeams, state.currentTeamId).find((t) => t.name === name);
+    state.clubSheet = { mode: "rename", name, draft: name, clubId: team?.clubId ?? null, problem: "" };
+    draw();
+  }),
+  askDeleteOppTeam: tap((name) => {
+    state.clubSheet = { mode: "delete", name, problem: "" };
+    draw();
+  }),
+  // GDA-158: a club's fields. Add / rename / delete change only this list, never a played game (R-C1).
+  openAddField: tap(() => {
+    state.clubSheet = { mode: "addField", problem: "" };
+    draw();
+  }),
+  openRenameField: tap((name) => {
+    state.clubSheet = { mode: "renameField", name, draft: name, problem: "" };
+    draw();
+  }),
+  askDeleteField: tap((name) => {
+    state.clubSheet = { mode: "deleteField", name, problem: "" };
+    draw();
+  }),
+  confirmDeleteField: tap(async () => {
+    if (state.clubSheet?.mode === "deleteField") {
+      const list = removeField(state.fields, state.clubId, state.clubSheet.name);
+      await saveClubList(() => saveFields(db, list), () => { state.fields = list; });
+    }
+  }),
+  cancelClubSheet: tap(() => {
+    state.clubSheet = null;
+    draw();
+  }),
+  // Add or Rename: the typed name is checked by the rules (empty or already in the list is refused with a message).
+  confirmClubSheet: tap(async () => {
+    const sheet = state.clubSheet;
+    if (!sheet || sheet.mode === "delete" || sheet.mode === "deleteField") {
+      return;
+    }
+    const typed = document.getElementById("clubName")?.value ?? "";
+    if (sheet.mode === "addField" || sheet.mode === "renameField") {
+      const result = sheet.mode === "addField" ? addFieldByHand(state.fields, typed, state.clubId) : renameField(state.fields, state.clubId, sheet.name, typed);
+      if (!result.ok) {
+        sheet.draft = typed;
+        sheet.problem = result.message;
+        draw();
+        return;
+      }
+      await saveClubList(() => saveFields(db, result.fields), () => { state.fields = result.fields; });
+      return;
+    }
+    if (sheet.mode === "addClub") {
+      const result = addClub(state.clubs, typed);
+      if (!result.ok) {
+        sheet.draft = typed;
+        sheet.problem = result.message;
+        draw();
+        return;
+      }
+      await saveClubList(() => saveClubs(db, result.clubs), () => { state.clubs = result.clubs; });
+      return;
+    }
+    const picked = document.getElementById("teamClub")?.value; // the native Club select ("" = No club)
+    const clubId = picked ? Number(picked) : null;
+    const result = sheet.mode === "add" ? addByHand(state.oppositionTeams, state.currentTeamId, typed, clubId) : renameTeam(state.oppositionTeams, state.currentTeamId, sheet.name, typed, clubId);
+    if (!result.ok) {
+      sheet.draft = typed;
+      sheet.clubId = clubId;
+      sheet.problem = result.message;
+      draw();
+      return;
+    }
+    await saveClubList(() => saveOpposition(db, result.list), () => { state.oppositionTeams = result.list; });
+  }),
+  confirmDeleteOppTeam: tap(async () => {
+    if (state.clubSheet?.mode === "delete") {
+      const list = removeTeam(state.oppositionTeams, state.currentTeamId, state.clubSheet.name);
+      await saveClubList(() => saveOpposition(db, list), () => { state.oppositionTeams = list; });
+    }
+  }),
+  // GDA-220: clubs. Add / rename / delete change only the clubs and their teams' links, never a played game (R-C1, R-C3).
+  // Add a club opens the club page in Add mode (no Fields, no Delete); Save returns to the Clubs list.
+  openAddClub: tap(() => {
+    state.clubId = null;
+    state.clubAdding = true;
+    state.clubPendingLogo = null;
+    state.clubDraft = "";
+    state.clubError = "";
+    goTo("club");
+  }),
+  openClub: tap((id) => {
+    state.clubId = id;
+    state.clubAdding = false;
+    state.clubPendingLogo = null;
+    state.clubDraft = null;
+    state.clubError = "";
+    goTo("club");
+  }),
+  // R-C9: the name is saved only here. Refused (empty, or another club's name) keeps the page open with a message.
+  saveClub: tap(async () => {
+    const typed = document.getElementById("clubNameInput")?.value ?? state.clubDraft ?? "";
+    if (state.clubAdding) {
+      const added = addClub(state.clubs, typed);
+      if (!added.ok) {
+        state.clubDraft = typed;
+        state.clubError = added.message;
+        draw();
+        return;
+      }
+      try {
+        await saveClubs(db, added.clubs);
+      } catch (error) {
+        console.warn("Could not save the club", error);
+        state.clubDraft = typed;
+        state.clubError = SAVE_PROBLEM;
+        draw();
+        return;
+      }
+      state.clubs = added.clubs;
+      if (state.clubPendingLogo) {
+        keepClubLogos(withClubLogo(state.clubLogos, { id: added.id, name: added.clubs.find((c) => c.id === added.id).name }, state.clubPendingLogo));
+      }
+      state.clubAdding = false;
+      state.clubPendingLogo = null;
+      state.clubDraft = null;
+      state.clubError = "";
+      goTo("clubs");
+      return;
+    }
+    const result = renameClub(state.clubs, state.clubId, typed);
+    if (!result.ok) {
+      state.clubDraft = typed;
+      state.clubError = result.message;
+      draw();
+      return;
+    }
+    try {
+      await saveClubs(db, result.clubs);
+    } catch (error) {
+      console.warn("Could not save the club", error);
+      state.clubDraft = typed;
+      state.clubError = SAVE_PROBLEM;
+      draw();
+      return;
+    }
+    state.clubs = result.clubs;
+    keepClubLogos(renamedClubLogo(state.clubLogos, state.clubId, result.clubs.find((c) => c.id === state.clubId)?.name)); // the logo follows the rename
+    if (state.clubPendingLogo) {
+      keepClubLogos(withClubLogo(state.clubLogos, result.clubs.find((c) => c.id === state.clubId), state.clubPendingLogo)); // the logo picked on this page, kept now
+    }
+    state.clubPendingLogo = null;
+    state.clubDraft = null;
+    state.clubError = "";
+    goTo("clubs");
+  }),
+  clubNameTyped: (text) => {
+    state.clubDraft = text; // kept so adding a field (which redraws the page) does not lose it
+  },
+  askDeleteClub: tap(() => {
+    state.clubSheet = { mode: "deleteClub", problem: "" };
+    draw();
+  }),
+  // GDA-221, GDA-224: a club's logo, picked from photos with the same centre-square cut as a team logo. Held on this page
+  // and kept only when Save is tapped; Back without Save leaves the logo as it was (an existing club or a new one).
+  clubLogoPicked: async (file) => {
+    const club = state.clubs.find((c) => c.id === state.clubId);
+    if (!file || (!club && !state.clubAdding)) {
+      return; // The picker was cancelled: nothing changes.
+    }
+    try {
+      state.clubPendingLogo = await shrinkPhoto(file);
+      state.clubDraft = document.getElementById("clubNameInput")?.value ?? state.clubDraft; // the typed name survives the redraw
+      state.problem = "";
+    } catch (error) {
+      console.warn("Club logo not read", error); // the old logo (or initials) stays
+      state.problem = LOGO_PROBLEM;
+    }
+    draw();
+  },
+  confirmDeleteClub: tap(async () => {
+    const id = state.clubId;
+    try {
+      await deleteClubEverywhere(db, id);
+      await loadEverything(); // the clubs, the teams' links and our own Teams' Club, as saved
+      keepClubLogos(withoutClubLogo(state.clubLogos, id)); // the club's logo goes with it (its games fall back to initials)
+      state.clubSheet = null;
+      state.clubId = null;
+      goTo("clubs");
+    } catch (error) {
+      console.warn("Could not delete the club", error);
+      state.clubSheet.problem = SAVE_PROBLEM;
+      draw();
+    }
+  }),
   setHistoryTab: tap(async (tab) => {
     state.historyTab = tab === "results" ? "results" : "players";
     if (state.historyTab === "players" && state.screen === "home") {
@@ -698,12 +1004,15 @@ const actions = {
   }),
   cancelRemove: tap(() => showWarning(false)),
   photoPicked: (file) => changePhoto(file),
+  saveCrop: tap(() => saveCrop()), // GDA-119
+  cancelCrop: tap(() => closeCrop()),
   removePhoto: tap(() => changePhoto("remove")),
   confirmRemove: tap(() => saveThenShowSquad(() => removePlayer(db, state.editId))),
   openCreateGame: tap(() => {
     // GDA-22: the game takes the team's half length. GDA-167: and starts from the team's default settings
     // (rotation, Formation, the two carry-overs). A rotation longer than the half is lowered, with a note.
     state.form = newGameFormFor(currentTeam());
+    state.gameSettingsOpen = false; // the Game settings fold starts closed each time
     goTo("createGame");
   }),
   leaveCreateGame: tap(() => {
@@ -997,9 +1306,8 @@ const actions = {
     try {
       if (game && typeof game.firstHalfStartedAt === "number") {
         state.interchange = { events: await loadGameEvents(db, state.viewId ?? state.gameId) };
-        state.tallySort = { column: "name", descending: false };
+        // GDA-223: the sort is kept (in memory, while the app is open) when Ben toggles out of the List and back in.
       } else {
-        state.seasonSort = { column: "name", descending: false };
         state.seasonEvents = await loadSeasonEvents(db); // the minutes are worked out from these
       }
       state.listView = true;
@@ -1112,7 +1420,10 @@ const actions = {
     state.fullTimeAsk = false;
     const gameId = state.gameId;
     // GDA-186: on success stay on Full Time, now showing the finished game as when opened from Home, plus the "Game saved" line.
-    await saveThenGoTo(() => fullTime(db, gameId), "fullTime", FULL_TIME_PROBLEM, () => {
+    await saveThenGoTo(async () => {
+      await fullTime(db, gameId);
+      await refreshRememberedLists(); // the team and field just added are on New game's lists without a reload
+    }, "fullTime", FULL_TIME_PROBLEM, () => {
       state.viewId = gameId;
       state.justSaved = true;
     });
@@ -1136,6 +1447,54 @@ const actions = {
     }
     draw();
   }),
+  // ---- App tour (GDA-212) ----
+  // Clears the closed tips and makes the Demo team again if it was deleted. Stays where it is: no screen change.
+  appTour: tap(async () => {
+    state.topMenuOpen = false;
+    state.problem = "";
+    saving = true;
+    try {
+      await restartTour(db, [...state.teams, ...state.archivedTeams]);
+      await loadEverything();
+      state.welcomeOpen = true; // App tour shows the welcome again
+    } catch (error) {
+      console.warn("App tour failed", error);
+      state.problem = SAVE_PROBLEM;
+    }
+    saving = false;
+    draw();
+  }),
+  // The welcome's two buttons. Start the tour: Home with tip 1. Explore on my own: no tips until App tour. Neither touches team data.
+  startTour: async () => {
+    state.welcomeOpen = false;
+    state.tourOff = false;
+    draw();
+    try {
+      await saveTourOff(db, false);
+    } catch (error) {
+      console.warn("Could not save the tour setting", error);
+    }
+  },
+  exploreAlone: async () => {
+    state.welcomeOpen = false;
+    state.tourOff = true;
+    draw();
+    try {
+      await saveTourOff(db, true);
+    } catch (error) {
+      console.warn("Could not save the tour setting", error);
+    }
+  },
+  // Got it: the tip is closed and marked seen. It only ever writes the seen list, never team, player or game data.
+  tipGotIt: async (n) => {
+    state.tourSeen = withSeen(state.tourSeen, n);
+    draw(); // closes it at once, even if saving the mark fails (it then shows again next time)
+    try {
+      await saveSeen(db, state.tourSeen);
+    } catch (error) {
+      console.warn("Could not save the seen tip", error);
+    }
+  },
   // ---- Back up and restore (GDA-153) ----
   backUpData: tap(async () => {
     state.topMenuOpen = false;
@@ -1215,13 +1574,9 @@ const actions = {
     }
     drawKeepingTypedTeamName();
   },
-  removeLogo: tap(() => {
-    state.teamForm.logo = null;
-    drawKeepingTypedTeamName();
-  }),
   saveTeam: tap(() => {
     // Size and half length are steppers, so their values are already in the form (name is the only text box).
-    const typed = { ...state.teamForm.values, name: document.getElementById("teamName").value }; // GDA-167: keeps the default game settings too
+    const typed = { ...state.teamForm.values, name: document.getElementById("teamName").value, clubId: Number(document.getElementById("teamClub")?.value) || null }; // GDA-220: Club, "" = No club // GDA-167: keeps the default game settings too
     const cleaned = cleanTeamForm(typed.name, typed.size, typed.minutes);
     if (!cleaned.ok) {
       state.teamForm = { ...state.teamForm, values: typed, errors: cleaned.errors };
@@ -1230,11 +1585,11 @@ const actions = {
     }
     const logo = state.teamForm.logo; // undefined = unchanged, a picture, or null = remove
     if (state.teamForm.mode === "add") {
-      const toSave = teamValuesToSave(cleaned.values, typed.defaults, null);
+      const toSave = { ...teamValuesToSave(cleaned.values, typed.defaults, null), clubId: typed.clubId };
       saveTeamThenHome(async () => applyLogo(await addTeam(db, toSave), logo));
     } else {
       saveTeamThenHome(async () => {
-        await updateTeam(db, state.currentTeamId, teamValuesToSave(cleaned.values, typed.defaults, currentTeam()));
+        await updateTeam(db, state.currentTeamId, { ...teamValuesToSave(cleaned.values, typed.defaults, currentTeam()), clubId: typed.clubId });
         return applyLogo(state.currentTeamId, logo);
       });
     }
@@ -1380,7 +1735,7 @@ function saveEdit(playerId, spot) {
 function saveEditBench(playerId, targetId) {
   return onPlan() ? saveThenShowLineUp(() => reorderPlanBench(db, state.gameId, playerId, targetId)) : saveBenchMove(playerId, targetId);
 }
-const presses = watchLineUpPresses({
+const lineUpRules = {
   // GDA-181: a tap on a circle opens that player's profile (GDA-109). Moves and swaps are by dragging only.
   // Open from the line-up before kick-off (an Absent circle too) and in a running game; never on a saved game.
   canOpen: (spot) => {
@@ -1422,6 +1777,17 @@ const presses = watchLineUpPresses({
       draw();
     }
   },
+};
+const presses = watchLineUpPresses(lineUpRules);
+
+// GDA-218: in List view a tap on a player's row (Season or Today) opens the same profile as a tap on their circle, by the same rules.
+// Headings are not rows, so they still sort; the swap button is its own button, so it never lands here.
+document.addEventListener("click", (event) => {
+  const row = event.target.closest?.("tr[data-open]");
+  const spot = row ? { playerId: Number(row.dataset.open) } : null;
+  if (spot && lineUpRules.canOpen(spot)) {
+    lineUpRules.tapped(spot);
+  }
 });
 
 function openAdd(cameFrom) {
@@ -1475,6 +1841,19 @@ async function saveThenGoTo(saveChange, screen, problem = SAVE_PROBLEM, afterSav
   goTo(screen);
 }
 
+/** GDA-168/220: saves the team or club list, then closes the sheet. If the save fails the sheet stays, with a message. */
+async function saveClubList(save, apply) {
+  try {
+    await save();
+    apply();
+    state.clubSheet = null;
+  } catch (error) {
+    console.warn("Could not save the team list", error);
+    state.clubSheet.problem = SAVE_PROBLEM;
+  }
+  draw();
+}
+
 /** Reads the chosen file, checks all of it, then replaces everything in one transaction. */
 async function restoreFrom(file) {
   document.getElementById("restoreFile")?.remove();
@@ -1488,8 +1867,10 @@ async function restoreFrom(file) {
       draw();
       return;
     }
-    await replaceAllStores(db, parsed.stores);
+    // GDA-212: a restored phone shows exactly what the backup holds, plus the "tour shown" flag, so it never gets a Demo team or tips.
+    await replaceAllStores(db, { ...parsed.stores, meta: metaWithFlag(parsed.stores.meta) });
     await loadEverything();
+    state.welcomeOpen = false; // a restored phone never shows the welcome
     goTo("home");
   } catch (error) {
     console.warn("Could not restore", error);
@@ -1530,7 +1911,10 @@ async function start() {
     } catch (error) {
       console.warn("Could not remove the old Sheet setting", error);
     }
+    // GDA-212: on a brand-new install, make the Demo team; any other phone just gets the flag. Never stops the app.
+    const firstOpen = await runFirstOpen(db);
     await loadEverything();
+    state.welcomeOpen = firstOpen === "demo"; // GDA-212: the welcome shows once, only on a brand-new install
     resumeGameIfAny();
     draw();
   } catch (error) {
