@@ -8,6 +8,8 @@ import { sortAfterTap } from "./interchange-rules.js";
 import { NO_SWIPE_START, POPUP_OPEN, swipeOf } from "./swipe-rules.js";
 import {
   canCreateGame,
+  isBye,
+  isByeName,
   canDrag,
   canReorderBench,
   canAddGoal,
@@ -53,10 +55,11 @@ import {
   withDetails,
   canUndoKickOff,
 } from "./game-rules.js";
-import { loadSeasonEvents, loadGameEvents, archiveGame, deleteGame, addGame, addGoal, removeGoal, changeGame, endHalf, fullTime, loadGames, moveFieldPlayer, movePlan, movePlayer, planPair, prePlaceGame, reopenHalf, reorderBench, reorderPlanBench, startFirstHalf, startSecondHalf, undoKickOff, restartGame, swapPlayers, toggleHere, undoSwap, unplanPair } from "./game-store.js";
+import { loadSeasonEvents, loadGameEvents, addBye, archiveGame, deleteGame, addGame, addGoal, removeGoal, changeGame, endHalf, fullTime, loadGames, moveFieldPlayer, movePlan, movePlayer, planPair, prePlaceGame, reopenHalf, reorderBench, reorderPlanBench, startFirstHalf, startSecondHalf, undoKickOff, restartGame, swapPlayers, toggleHere, undoSwap, unplanPair } from "./game-store.js";
 import { exportCsv, exportFileName, exportRows, EXPORT_FAILED, NOTHING_TO_EXPORT } from "./export-rules.js";
 import { shareFile } from "./share-file.js";
 import { backupFileName, BACKUP_FAILED, makeBackup, parseBackup, RESTORE_BUSY, RESTORE_FAILED } from "./backup-rules.js";
+import { countOnOpen } from "./count-send.js";
 import { askToKeepDataOnce } from "./persistence.js";
 import { drawClock, drawLineUpActions, drawPairLines, drawScreen, screenHalf, setClubLogoLookup, setLogos, setPhotos, startScoreFlash } from "./screens.js";
 import { shrinkPhoto, loadPhotoBitmap, cropPhoto } from "./photo-image.js";
@@ -75,6 +78,7 @@ import { addTeam, archiveTeam, bringBackTeam, deleteTeam, loadTeams, removeOldSh
 import { rememberFirstTeamId, canSwitchTeams, cleanTeamForm, deleteRefusal, newGameFormFor, teamFormValues, teamValuesToSave } from "./team-rules.js";
 import { applyUpdate, currentUpdateNotice, startUpdates } from "./updates.js";
 import { loadSeen, loadTourOff, restartTour, runFirstOpen, saveSeen, saveTourOff } from "./tour-store.js"; // GDA-212: the App tour
+import { openFeedback } from "./feedback.js"; // GDA-216
 import { metaWithFlag, withSeen } from "./tour-rules.js";
 import { drawTip, drawWelcome } from "./tips.js";
 
@@ -490,6 +494,29 @@ async function saveGameThenShowLineUp() {
     state.gameId = gameId;
     // A game already started cannot go back to its line-up (full resume is GDA-33).
     goTo(screenForOpening(state.games.find((game) => game.id === gameId)));
+  } catch (error) {
+    saving = false;
+    showCannotOpen(error);
+  }
+}
+
+/** GDA-219: saves the bye (date only) and returns to Home, where the Results list shows it. */
+async function saveByeThenHome() {
+  saving = true;
+  try {
+    await addBye(db, state.form, currentTeam());
+  } catch (error) {
+    console.warn("Save failed", error);
+    saving = false;
+    state.problem = SAVE_PROBLEM;
+    draw(); // Built from state.form, so nothing typed is lost.
+    return;
+  }
+  try {
+    state.games = await gamesNow();
+    saving = false;
+    state.form = null;
+    goTo("home");
   } catch (error) {
     saving = false;
     showCannotOpen(error);
@@ -1021,7 +1048,8 @@ const actions = {
   }),
   makeGame: tap(() => {
     if (canCreateGame(state.form)) {
-      saveGameThenShowLineUp();
+      // GDA-219: a bye is saved as a finished game for this Team and we go back to Home; nothing else is opened.
+      isByeName(state.form.opposition) ? saveByeThenHome() : saveGameThenShowLineUp();
     }
   }),
   openLineUp: tap((gameId) => openLineUp(gameId)),
@@ -1030,7 +1058,7 @@ const actions = {
   // GDA-100: open a finished game for looking. It starts on 1st Half; ‹ there goes back to Home. Nothing is written.
   viewGame: tap((gameId) => {
     const game = state.games.find((g) => g.id === gameId);
-    if (!game || !game.record || game.archived) {
+    if (!game || !game.record || game.archived || isBye(game)) {
       return;
     }
     state.viewId = gameId;
@@ -1447,6 +1475,13 @@ const actions = {
     }
     draw();
   }),
+  // ---- Send feedback (GDA-216) ----
+  // Opens the feedback form in a new tab and closes the menu. Nothing is saved or changed.
+  sendFeedback: () => {
+    state.topMenuOpen = false;
+    openFeedback();
+    draw();
+  },
   // ---- App tour (GDA-212) ----
   // Clears the closed tips and makes the Demo team again if it was deleted. Stays where it is: no screen change.
   appTour: tap(async () => {
@@ -1931,6 +1966,7 @@ async function start() {
   // Neither of these may hold up or stop the app.
   startUpdates(onUpdateNews);
   if (db) {
+    countOnOpen(db, self.GAMEDAY_CONFIG, self.GAMEDAY_VERSION); // GDA-222: not waited for; does nothing without a site code
     askToKeepDataOnce(db);
   }
 }

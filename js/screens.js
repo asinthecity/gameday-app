@@ -5,7 +5,8 @@
 // containing < or & just shows as typed.
 
 import { trimmedLine } from "./drag.js";
-import { canDeleteGame, canArchiveGame, FINISHED, FIRST_HALF, SECOND_HALF, canPlan, IN_PROGRESS_PHASE, NOT_STARTED_PHASE, phaseOf, canStartHalf, canResumeHalf, halfLineUpView, nextScreen, lineupKey, canChangeWhoIsHere, startedAtOf, endedAtOf, canUndoKickOff, canRestartGame, formationRowHalf, shownFormation, benchSeconds, benchTimerText, canCreateGame, VENUE_TAGS, venueLine, clockText, isBenchLate, ringFraction, planFigures, planFiguresFor, firstHalfFigures, firstHalfCopyOf, dotsFor, dotsLabel, showsSeasonChart, showsRotationCounts, formatGameDate, formatShortDate, formatKickOff, isBlank, isTimeUp, lineUpView, swapMessage, pairsOf, benchNumberOf, rotationSecondsOf, rotationText, ROTATION_EXTRA_SECONDS, snappedSeconds, clampRotation, halfOf, carriesRotationOrder, carriesBenchTime, canChangeCarryOver, MIN_ROTATION, MAX_ROTATION, NOT_STARTED, scoreOf, canAddGoal, scorerChoices, undoLineOf, lastGoal, US, canEditNotes, canCorrect, canCorrectFinished, noteOf, potdOf, summaryOf, goalFixOf } from "./game-rules.js";
+import { canDeleteGame, canArchiveGame, FINISHED, FIRST_HALF, SECOND_HALF, canPlan, IN_PROGRESS_PHASE, NOT_STARTED_PHASE, phaseOf, canStartHalf, canResumeHalf, halfLineUpView, nextScreen, lineupKey, canChangeWhoIsHere, startedAtOf, endedAtOf, canUndoKickOff, canRestartGame, formationRowHalf, shownFormation, benchSeconds, benchTimerText, canCreateGame, BYE_NAME, isBye, isByeName, VENUE_TAGS, venueLine, clockText, isBenchLate, ringFraction, planFigures, planFiguresFor, firstHalfFigures, firstHalfCopyOf, dotsFor, dotsLabel, showsSeasonChart, showsRotationCounts, formatGameDate, formatShortDate, formatKickOff, isBlank, isTimeUp, lineUpView, swapMessage, pairsOf, benchNumberOf, rotationSecondsOf, rotationText, ROTATION_EXTRA_SECONDS, snappedSeconds, clampRotation, halfOf, carriesRotationOrder, carriesBenchTime, canChangeCarryOver, MIN_ROTATION, MAX_ROTATION, NOT_STARTED, scoreOf, canAddGoal, scorerChoices, undoLineOf, lastGoal, US, canEditNotes, canCorrect, canCorrectFinished, noteOf, potdOf, summaryOf, goalFixOf } from "./game-rules.js";
+import { COUNT_NOTE, siteCode } from "./count-rules.js";
 import { TALLY_COLUMNS, interchangeRows, sortTally, tallyRows } from "./interchange-rules.js";
 import { LIST_COLUMNS, listMeasure, listRows } from "./season-list-rules.js";
 import { AREAS, seasonTotals, potdListRows } from "./season-rules.js";
@@ -15,7 +16,7 @@ import { EXPORT_HINT } from "./export-rules.js";
 import { canSaveName, initialsFor } from "./squad-rules.js";
 import { isNewName, matching, ofOurTeam, sortedList, tidyName } from "./opposition-rules.js";
 import { clubOf, sortedClubs } from "./club-rules.js";
-import { logoOfClub } from "./club-logo-rules.js";
+import { logoOfClub, logoOfTeam } from "./club-logo-rules.js";
 import { cutMiddle, fieldsFor, fieldsOfClub, groundClubId, isNewField } from "./field-rules.js";
 import { baseScale, dragBy, zoomAbout, MAX_ZOOM } from "./photo-rules.js";
 import { previewCanvas } from "./photo-image.js";
@@ -221,8 +222,8 @@ function archiveSheet(state, actions) {
     h(
       "div",
       { class: "sheet" },
-      h("h2", {}, `Archive v ${game.opposition}?`),
-      h("p", { class: "archiveNote" }, "It will no longer count in the season figures, Season history or the export. It stays saved on this phone."),
+      h("h2", {}, isBye(game) ? "Archive Bye?" : `Archive v ${game.opposition}?`),
+      isBye(game) ? null : h("p", { class: "archiveNote" }, "It will no longer count in the season figures, Season history or the export. It stays saved on this phone."),
       h("button", { class: "btn pri", id: "confirmArchive", onclick: actions.confirmArchive }, "Archive"),
       h("button", { class: "btn", id: "cancelArchive", onclick: actions.cancelArchive }, "Cancel")
     )
@@ -273,12 +274,14 @@ const logoBadge = (hasLogo) => h("span", { class: "logoBadge", "aria-hidden": "t
 function logoBlock(state, actions) {
   const form = state.teamForm;
   // form.logo: undefined = unchanged, a picture = chosen but not saved yet, null = removed.
-  const shown = form.logo !== undefined ? form.logo : form.mode === "edit" ? currentLogos[state.currentTeamId] : null;
+  const own = form.logo !== undefined ? form.logo : form.mode === "edit" ? currentLogos[state.currentTeamId] : null;
+  // GDA-225: with no logo of its own, the circle shows the club selected in the form (so it follows a club change); the badge stays "+".
+  const shown = logoOfTeam(own, form.values.clubId, state.clubs, state.clubLogos);
   const picker = h("input", { type: "file", accept: "image/*", id: "logoFile", hidden: true, onchange: () => actions.logoPicked(picker.files[0]) });
   return h(
     "div",
     { class: "photoBlock" },
-    h("button", { type: "button", class: "photoBig", id: "logoDisc", "aria-label": "Change logo", onclick: () => picker.click() }, teamLogo(form.values.name, shown, "bigLogo"), logoBadge(!!shown)),
+    h("button", { type: "button", class: "photoBig", id: "logoDisc", "aria-label": "Change logo", onclick: () => picker.click() }, teamLogo(form.values.name, shown, "bigLogo"), logoBadge(!!own)),
     picker
   );
 }
@@ -428,7 +431,7 @@ function teamLine(state, actions) {
   return h(
     "button",
     { class: "team", id: "teamLine", "aria-label": `Team: ${team.name}. Change team`, onclick: actions.openTeamList },
-    teamLogo(team.name, currentLogos[state.currentTeamId], "homeLogo"),
+    teamLogo(team.name, teamLogoOf(state, team), "homeLogo"),
     h("span", { class: "tx" }, h("b", {}, team.name), h("span", { class: "tsize" }, plural(state.players.length, "player"))),
     h("span", { class: "chev", "aria-hidden": "true" }, icon(state.teamListOpen ? "chevUp" : "chevDown"))
   );
@@ -440,7 +443,7 @@ function teamMenuItems(state, actions) {
   const items = state.teams.map((team) => {
     // The tick (violet) goes before the current team; the others get blank space of the same width so names line up.
     const mark = team.id === state.currentTeamId ? h("span", { class: "tickMark tickCol" }, "\u2713") : h("span", { class: "tickCol" });
-    return h("button", { class: "mi teamItem", "data-team": team.id, disabled: locked, onclick: () => actions.switchTeam(team.id) }, mark, teamLogo(team.name, currentLogos[team.id], "rowLogo"), h("span", { class: "tmName" }, team.name, h("span", { class: "tsize" }, ` \u00b7 ${team.playersPerSide} a side`)));
+    return h("button", { class: "mi teamItem", "data-team": team.id, disabled: locked, onclick: () => actions.switchTeam(team.id) }, mark, teamLogo(team.name, teamLogoOf(state, team), "rowLogo"), h("span", { class: "tmName" }, team.name, h("span", { class: "tsize" }, ` \u00b7 ${team.playersPerSide} a side`)));
   });
   return [
     locked ? h("div", { class: "mlock", id: "teamLock" }, LOCKED_MESSAGE) : null,
@@ -450,7 +453,7 @@ function teamMenuItems(state, actions) {
     state.archivedTeams.length ? h("button", { class: "mi archivedTeams", id: "archivedTeams", disabled: locked, onclick: actions.openArchivedTeams }, `Archived teams (${state.archivedTeams.length})`) : null,
     ...(state.archivedListOpen && !locked
       ? state.archivedTeams.map((team) =>
-          h("button", { class: "mi teamItem", "data-archived-team": team.id, onclick: () => actions.bringBackTeam(team.id) }, h("span", { class: "tickCol" }), teamLogo(team.name, currentLogos[team.id], "rowLogo"), h("span", { class: "tmName" }, team.name, h("span", { class: "tsize" }, ` \u00b7 ${team.playersPerSide} a side`)))
+          h("button", { class: "mi teamItem", "data-archived-team": team.id, onclick: () => actions.bringBackTeam(team.id) }, h("span", { class: "tickCol" }), teamLogo(team.name, teamLogoOf(state, team), "rowLogo"), h("span", { class: "tmName" }, team.name, h("span", { class: "tsize" }, ` \u00b7 ${team.playersPerSide} a side`)))
         )
       : []),
   ].filter(Boolean);
@@ -523,13 +526,16 @@ function homeScreen(state, actions) {
         h("div", { class: "mhd" }, "App"),
         h("button", { class: "mi clubsItem", onclick: actions.openClubs }, "Clubs"), // GDA-220: clubs, shared by all our teams
         h("button", { class: "mi appTour", onclick: actions.appTour }, "App tour"), // GDA-212
+        h("button", { class: "mi sendFeedback", onclick: actions.sendFeedback }, "Send feedback"), // GDA-216
         // GDA-189: one CSV of every team's finished games, with a one-line hint on what to do with it.
         h("button", { class: "mi exportData", onclick: actions.exportData }, "Export to spreadsheet"),
         h("div", { class: "exportHint" }, EXPORT_HINT),
         // GDA-153: one file with everything on the phone.
         h("button", { class: "mi backUpData", onclick: actions.backUpData }, "Back up data"),
         h("button", { class: "mi d restoreData", onclick: actions.askRestore }, "Restore data"),
-        h("div", { class: "ver" }, `Version ${self.GAMEDAY_VERSION}`)
+        h("div", { class: "ver" }, `Version ${self.GAMEDAY_VERSION}`),
+        // GDA-222: only when this copy counts (it has a site code), so the line never describes something that is not happening.
+        siteCode(self.GAMEDAY_CONFIG) ? h("div", { class: "countNote" }, COUNT_NOTE) : null
       )
     )
   );
@@ -553,6 +559,7 @@ function homeScreen(state, actions) {
       newGamePill,
       noteSheet(state, null, actions), // a player's profile opened from the Players tab (figures only)
       restoreSheet(state, actions),
+      state.archiveId ? archiveSheet(state, actions) : null, // GDA-219: a bye row's Archive confirm (a game's own is on its details sheet)
     ].filter(Boolean),
   };
 }
@@ -773,6 +780,16 @@ function createGameScreen(state, actions) {
     { class: "btn pri big", id: "make", disabled: !canCreateGame(form), onclick: actions.makeGame },
     "Create game"
   );
+  // GDA-219: with Bye picked only the date and Opposition rows stay; the button reads "Add bye". Everything else is only hidden, so
+  // picking a real team again brings it back as it was.
+  const syncBye = () => {
+    const bye = isByeName(form.opposition);
+    make.textContent = bye ? "Add bye" : "Create game";
+    for (const el of byeHidden) {
+      el.hidden = bye;
+    }
+  };
+  const byeHidden = [];
   // GDA-134: no hint under the form (Ben, 2026-11-14); Create game is simply greyed out until Home or Away is picked.
   // The › arrow does what Create game does, so it is greyed out in the same cases.
   const nextArrow = arrowButton("next", actions.makeGame);
@@ -784,6 +801,7 @@ function createGameScreen(state, actions) {
   const onChange = () => {
     make.disabled = !canCreateGame(form);
     syncNext();
+    syncBye();
   };
   syncNext();
   // The closed "Game settings" row shows the values: "6 min · 3-3-2 · 25 min ›".
@@ -796,21 +814,10 @@ function createGameScreen(state, actions) {
     summaryText.data = `${form.rotationMinutes} min${seconds} \u00b7 ${form.formation} \u00b7 ${form.halfMinutes} min`;
   };
   showSummary();
-  return {
-    nodes: [
-      h("div", { class: "clk bar ctr" }, arrowButton("back", actions.leaveCreateGame), h("h1", {}, "New game"), nextArrow),
-      h(
-        "div",
-        { class: "body" },
-        setCard(
-          detailField(form, "date", "Date", { type: "date" }, onChange),
-          detailField(form, "kickOff", "Kick-off", { type: "time" }, onChange),
-          oppositionField(form, state, onChange),
-          h("div", { class: "f", id: "f-venueTag" }, h("span", {}, "Home or away"), venueTagChoice(form.venueTag, (tag) => { form.venueTag = tag; onChange(); })),
-          fieldRow(form, state, onChange),
-          // GDA-168/220 fix-up: Rotation, Formation, Half length and the two carry-over switches fold into one native
-          // details row that shows its values, so Create game sits on screen at 393 x 660. It opens in place.
-          h(
+  const kickOffRow = detailField(form, "kickOff", "Kick-off", { type: "time" }, onChange);
+  const venueRow = h("div", { class: "f", id: "f-venueTag" }, h("span", {}, "Home or away"), venueTagChoice(form.venueTag, (tag) => { form.venueTag = tag; onChange(); }));
+  const fieldRowEl = fieldRow(form, state, onChange);
+  const settingsEl = h(
             "details",
             { class: "gameSettings", id: "gameSettings", open: !!state.gameSettingsOpen, ontoggle: (event) => { state.gameSettingsOpen = event.target.open; } },
             h("summary", { class: "setrow" }, h("span", {}, "Game settings"), summary),
@@ -829,9 +836,27 @@ function createGameScreen(state, actions) {
             // GDA-22: the half length is the team's, fixed for this game. Shown so it is not a surprise.
             factRow("Half length", `${form.halfMinutes} min`, "halfInfo"),
             carryOverSwitches(form, false, actions)
-          )
+          );
+  const rotNoteEl = form.rotationNote ? h("div", { class: "ro", id: "rotNote" }, form.rotationNote) : null;
+  byeHidden.push(kickOffRow, venueRow, fieldRowEl, settingsEl, ...(rotNoteEl ? [rotNoteEl] : []));
+  syncBye();
+  return {
+    nodes: [
+      h("div", { class: "clk bar ctr" }, arrowButton("back", actions.leaveCreateGame), h("h1", {}, "New game"), nextArrow),
+      h(
+        "div",
+        { class: "body" },
+        setCard(
+          detailField(form, "date", "Date", { type: "date" }, onChange),
+          kickOffRow,
+          oppositionField(form, state, onChange),
+          venueRow,
+          fieldRowEl,
+          // GDA-168/220 fix-up: Rotation, Formation, Half length and the two carry-over switches fold into one native
+          // details row that shows its values, so Create game sits on screen at 393 x 660. It opens in place.
+          settingsEl
         ),
-        form.rotationNote ? h("div", { class: "ro", id: "rotNote" }, form.rotationNote) : null,
+        rotNoteEl,
         make,
         problemLine(state.problem)
       ),
@@ -871,7 +896,7 @@ function pickRow({ form, key, label, empty, required, open }, onChange) {
 function oppositionField(form, state, onChange) {
   return pickRow({
     form, key: "opposition", label: "Opposition", empty: "Choose or type a team", required: true,
-    open: (current, onPick, onClose) => openPicker({ ...oppositionPickerSetup(state), onPick, onClose }),
+    open: (current, onPick, onClose) => openPicker({ ...oppositionPickerSetup(state, true), onPick, onClose }),
   }, onChange);
 }
 
@@ -879,15 +904,20 @@ function oppositionField(form, state, onChange) {
  * The Opposition picker's rows and rules, shared by New game and the Game details page (so the two cannot drift apart again).
  * Each row is the same row as ☰ > Opposition teams (teamRow): logo or initials disc, bold team name, the club's name under it.
  */
-function oppositionPickerSetup(state) {
+function oppositionPickerSetup(state, withBye = false) {
   const teams = ofOurTeam(state.oppositionTeams, state.currentTeamId);
   return {
     title: "Opposition", noun: "team",
-    find: (typed) => matching(teams, typed).map((t) => {
-      const club = state.clubs.find((c) => c.id === clubOf(state.clubs, t));
-      return { name: t.name, disc: rowDisc(t.name, club ? logoOfClub(state.clubLogos, club) : null), sub: club?.name ?? "" };
-    }),
-    isNew: (typed) => isNewName(teams, typed),
+    find: (typed) => [
+      ...matching(teams, typed).map((t) => {
+        const club = state.clubs.find((c) => c.id === clubOf(state.clubs, t));
+        return { name: t.name, disc: rowDisc(t.name, club ? logoOfClub(state.clubLogos, club) : null), sub: club?.name ?? "" };
+      }),
+      // GDA-219 (R-C12): "Bye" is the LAST row, built in (never stored as a team), only on New game, and only while it matches the typed text. No logo disc.
+      ...(withBye && BYE_NAME.toLowerCase().includes(typed.toLowerCase()) ? [{ name: BYE_NAME, noDisc: true }] : []),
+    ],
+    // Typing "Bye" never offers to add a team called Bye (on New game it is the built-in row; on Game details it simply is not a team name).
+    isNew: (typed) => !isByeName(typed) && isNewName(teams, typed),
   };
 }
 
@@ -932,7 +962,7 @@ function openPicker({ title, noun, find, isNew, onPick, onClose, fitToRow = fals
     const text = id === "new" ? `Add "${item.name}" as a new ${noun}` : item.name;
     const shown = h("span", { class: "nm", "data-full": text }, text);
     return h("button", { type: "button", class: "prow pickrow" + (fitToRow && id !== "new" ? " oneline" : ""), "data-pick": id, onclick: () => pick(item.name) },
-      fitToRow ? null : id === "new" ? h("div", { class: "av c0" }, h("span", { class: "in" }, "+")) : item.disc ?? rowDisc(item.name, null), // the field picker has no disc (fields are not teams)
+      fitToRow ? null : item.noDisc ? h("span", { class: "discSpace", "aria-hidden": "true" }) : id === "new" ? h("div", { class: "av c0" }, h("span", { class: "in" }, "+")) : item.disc ?? rowDisc(item.name, null), // the field picker has no disc (fields are not teams)
       h("span", { class: "pn" }, shown, item.sub ? h("small", { class: "sub" }, item.sub) : null));
   };
   // A name that fits its row is shown whole; only one that does not fit is cut in the middle.
@@ -1762,6 +1792,10 @@ let currentLogos = {};
 export function setLogos(logos) {
   currentLogos = logos;
 }
+/** GDA-225 (R-C11): the one lookup for our own team's disc everywhere: own logo, else its club's logo, else null (initials). */
+function teamLogoOf(state, team) {
+  return team ? logoOfTeam(currentLogos[team.id], team.clubId, state.clubs, state.clubLogos) : null;
+}
 // GDA-221: the logo of an opposition team's club, looked up by the team's name (null = show initials). Set by main.js.
 let clubLogoFor = () => null;
 export function setClubLogoLookup(fn) {
@@ -1870,7 +1904,7 @@ function gameHead(state, actions, { label, clock, over = false, chip = null, nex
   }
   const band = h("div", { class: over ? "clk bar hb over" : "clk bar hb" }, back, labelNode, h("div", { class: "ck" }, clockEl), h("div", { class: "cs" }, chip), next);
   const parts = [
-    h("span", { class: "side l" }, teamLogo(usName, currentLogos[team?.id]), h("span", { class: "tn" }, usName)),
+    h("span", { class: "side l" }, teamLogo(usName, teamLogoOf(state, team)), h("span", { class: "tn" }, usName)),
     h("span", { class: "mid" }, h("span", { class: "tg", id: "scoreUs" }, String(score.us)), h("span", { class: "dash", "aria-hidden": "true" }, "\u2013"), h("span", { class: "tg", id: "scoreThem" }, String(score.them))),
     h("span", { class: "side r" }, h("span", { class: "tn" }, game.opposition), teamLogo(game.opposition, clubLogoFor(game.opposition))),
   ];
@@ -2268,7 +2302,7 @@ function summaryBody(state, game, actions, { canChoose, soFar, editGoals = false
       : null;
   return [
     soFar ? h("div", { class: "lbl", id: "fullTimeTitle" }, "Score so far") : null,
-    scorePanel(ourName, currentLogos[team?.id], game.opposition, summary.score),
+    scorePanel(ourName, teamLogoOf(state, team), game.opposition, summary.score),
     summary.goals.length > 0 || editGoals
       ? h("div", { class: "card", id: "timeline" }, ...summary.goals.map((g) => h(canChoose ? "button" : "div", { class: g.side === US ? "tl" : "tl them", ...(canChoose ? { type: "button", "data-goal": g.id, onclick: () => actions.openGoalFix(g.id) } : {}) }, h("span", { class: "t" }, g.when), h("span", { class: "ball" }, icon("ball")), h("span", { class: g.side === US ? "" : "ro" }, g.who))), editGoals ? h("button", { class: "elink", type: "button", id: "editGoals", onclick: actions.openEditGoals }, "Edit goals") : null)
       : null,
@@ -2725,7 +2759,8 @@ function historyScreen(state, actions) {
         )
       ),
       noteSheet(state, null, actions), // a row's profile (no game open: figures only)
-    ],
+      state.archiveId ? archiveSheet(state, actions) : null, // GDA-219: a bye row's Archive confirm
+    ].filter(Boolean),
   };
 }
 
@@ -2800,6 +2835,16 @@ function historyResults(state, actions) {
     "ul",
     { class: "hres", id: "historyResults", role: "tabpanel" },
     ...rows.map((r) => {
+      if (r.bye) {
+        // GDA-219: a bye is the date and "Bye" only (no logo, letter or score). A tap opens only the Archive confirm.
+        return h(
+          "li",
+          { "data-id": String(r.id), class: "resRow byeRow", "data-game": r.id, role: "button", tabindex: "0", onclick: () => actions.askArchive(r.id) },
+          h("span", { class: "hd" }, formatShortDate(r.date)),
+          h("span", { class: "rowLogo spacer" }),
+          h("span", { class: "ho" }, BYE_NAME)
+        );
+      }
       const venueTag = state.games.find((g) => g.id === r.id)?.venueTag;
       const side = venueTag === "Home" ? "H" : venueTag === "Away" ? "A" : "";
       return h(

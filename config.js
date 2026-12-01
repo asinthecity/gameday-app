@@ -7,4 +7,5 @@
 // that copy's saved data would be opened by this one.
 self.GAMEDAY_CONFIG = {
   storageName: "gameday-live",
+  goatcounter: "asinthecity",
 };

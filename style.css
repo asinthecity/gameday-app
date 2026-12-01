@@ -81,6 +81,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 .list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: var(--s8) var(--s12); display: flex; flex-direction: column; gap: var(--s5); }
 .prow { display: flex; flex: none; align-items: center; gap: var(--s10); min-height: var(--s54); padding: var(--s4) var(--s8); border: 0; border-radius: var(--r-card); background: var(--card); }
 .prow .av { flex: none; width: var(--s36); height: var(--s36); font-size: var(--fs-small); }
+.prow .discSpace { flex: none; width: var(--s36); height: var(--s36); } /* GDA-219: the Bye row keeps the disc's space so "Bye" lines up with the team names */
 .prow .pn { flex: 1; min-width: 0; font-weight: var(--bold); overflow-wrap: anywhere; }
 .prow .btn { flex: none; width: auto; min-width: var(--s64); min-height: var(--s44); font-size: var(--fs-body); padding: 0 var(--s10); }
 
@@ -428,7 +429,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 .menuCover { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 10; background: transparent; }
 .pop { position: absolute; right: var(--s10); top: var(--s60); z-index: 11; background: var(--card); border: 0; border-radius: var(--r-card); min-width: var(--s170); box-shadow: var(--shadow-menu); overflow: hidden; display: none; flex-direction: column; }
 .pop.show, .cardMenu { display: flex; }
-.pop.topMenu { top: var(--s48); right: 0; min-width: var(--s232); }
+.pop.topMenu { top: var(--s48); right: 0; min-width: var(--s232); max-height: calc(100dvh - var(--s48) - var(--s8)); overflow-x: hidden; overflow-y: auto; } /* GDA-216: on a short screen the menu scrolls, so every item stays reachable */
 .mi { display: block; width: 100%; min-height: var(--s48); padding: var(--s12) var(--s14); border: 0; border-bottom: var(--bw) solid var(--line); background: var(--card); font-size: var(--fs-body); text-align: left; color: var(--ink); }
 .mi:last-child { border-bottom: 0; }
 .mi.d { color: var(--danger); }
@@ -440,7 +441,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 /* GDA-132: a long team name is cut with "..." so "· 9 a side" always stays. */
 .team b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .team .tsize { flex: none; white-space: pre; }
-.mhd { padding: var(--s12) var(--s14) var(--s4); letter-spacing: var(--tracking-caps); }
+.mhd { padding: var(--s8) var(--s14) var(--s4); letter-spacing: var(--tracking-caps); }
 .tickMark { color: var(--brand-bright); font-weight: var(--bold); }
 .mlock { padding: var(--s4) var(--s14) var(--s8); color: var(--danger); font-weight: var(--bold); font-size: var(--fs-body); }
 .mi:disabled { color: var(--muted); }
@@ -578,6 +579,7 @@ input:focus, input:focus-visible { outline: var(--bw-signal) solid var(--focus);
 .team .tsize, .mi .tsize { color: var(--muted); }
 .mi.teamItem .tsize { font-weight: var(--regular); }
 .exportHint { padding: var(--s4) var(--s14) var(--s8); font-size: var(--fs-small); color: var(--muted); }
+.countNote { padding: 0 var(--s14) var(--s8); font-size: var(--fs-small); color: var(--muted); }
 .ver { padding: var(--s12) var(--s14) var(--s8); border-top: var(--bw) solid var(--line); font-size: var(--fs-small); color: var(--muted); }
 
 /* GDA-108 / GDA-81 / GDA-110: Summary page, hold sheet. Same cards, rows, tiles and switches as elsewhere; tokens only. */
@@ -828,6 +830,7 @@ button.tl.them { text-align: right; }
 .lt span { display: block; font-size: var(--fs-small); color: var(--muted); }
 .lt b { display: block; font-size: var(--fs-body); font-weight: var(--bold); line-height: 1.4; }
 .hres .resRow { cursor: pointer; }
+.hres .rowLogo.spacer { flex: none; width: var(--s32); height: var(--s32); } /* GDA-219: the bye row keeps the logo column's space so dates and names line up */
 .hres .ha { margin-left: var(--s6); font-size: var(--fs-small); color: var(--muted); }
 .hres .hr { border: 0; }
 .hres .hr.W { background: var(--res-w); color: var(--card); }
@@ -849,6 +852,9 @@ button.tl.them { text-align: right; }
 .tipRow { display: flex; align-items: center; justify-content: space-between; }
 .tipCount { font-size: var(--fs-small); color: var(--muted); white-space: nowrap; }
 .tipGot { width: auto; flex: none; padding: 0 var(--s20); min-height: var(--tap); }
+.tipSend { width: auto; flex: none; margin-left: auto; margin-right: var(--s12); padding: 0 var(--s20); min-height: var(--tap); } /* GDA-216: Secondary, before Got it */
+.tipRowTwo { flex-wrap: wrap; row-gap: var(--s8); } /* GDA-216: tip 12, count on line 1, buttons on line 2 */
+.tipRowTwo .tipCount { flex-basis: 100%; }
 .tipDrag { position: fixed; box-sizing: border-box; pointer-events: none; opacity: 0; animation: tipDrag var(--tip-loop) ease-in-out infinite; }
 .tipDrag .av { border: var(--s3) solid var(--card); box-shadow: 0 var(--s3) var(--s8) var(--shadow); }
 .tipDrag i { position: absolute; left: 30%; top: 30%; width: var(--s22); height: var(--s22); border-radius: var(--r-round); background: var(--tip-finger); transform: translate(var(--s4), var(--s6)); }
