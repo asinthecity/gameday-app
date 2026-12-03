@@ -6,7 +6,7 @@
 // It is stored on the game itself, in the same save that closes the game.
 
 import { OLD_FORMATION, formationOf, positionNameIn } from "./formation-rules.js";
-import { BENCH, FINISHED, isBye, SECOND_HALF, SWAP, POSITION_CHANGE, noteOf, potdOf, goalsOf, scoreOf, US, wholeGameBenchNumber } from "./game-rules.js";
+import { BENCH, FINISHED, isBye, SECOND_HALF, SWAP, POSITION_CHANGE, noteOf, potdOf, goalsOf, scoreOf, US, wholeGameBenchNumber, startLineupOf } from "./game-rules.js";
 
 export const BENCH_NAME = "Bench";
 export const ABSENT_NAME = "Absent";
@@ -104,6 +104,7 @@ export function buildRecord(game, squad, events) {
     players: squad.map((p) => ({
       id: p.id, // GDA-178: season totals match by ID, so a rename or a twin name cannot mix players up.
       name: p.name,
+      ...(Number.isInteger(p.number) ? { number: p.number } : {}), // GDA-73: the shirt number as it was at Full Time
       firstHalf: isAbsent(p) && !played(first, p) ? ABSENT_NAME : halfPosition(first.get(p.id), formationOf(game, 1)),
       secondHalf: isAbsent(p) && !played(second, p) ? ABSENT_NAME : halfPosition(second.get(p.id), formationOf(game, 2)),
       goals: goals.filter((g) => g.side === US && g.scorerId === p.id).length,
@@ -124,7 +125,8 @@ export function gameAtFullTime(game, record) {
   const { atKickOff, ...rest } = game; // GDA-98: no Undo kick-off after Full Time.
   // GDA-116: keep only the 1st half as it ended, so the finished game's 1st Half screen can still show its rings and numbers.
   const firstHalfAtWhistle = atKickOff?.secondHalf ?? game.firstHalfAtWhistle;
-  return { ...rest, ...(firstHalfAtWhistle ? { firstHalfAtWhistle } : {}), state: FINISHED, record };
+  const startLineup = startLineupOf(game); // GDA-231: a small kick-off copy, for "Start from last game's line-up"
+  return { ...rest, ...(firstHalfAtWhistle ? { firstHalfAtWhistle } : {}), ...(startLineup ? { startLineup } : {}), state: FINISHED, record };
 }
 
 /**

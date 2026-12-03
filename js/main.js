@@ -75,7 +75,7 @@ import { addFieldByHand, removeField, renameField } from "./field-rules.js";
 import { loadLogos, removeLogo, saveLogo } from "./logo-store.js";
 import { loadClubLogos, saveClubLogos } from "./club-logo-store.js";
 import { logoForOpposition, renamedClubLogo, withClubLogo, withoutClubLogo } from "./club-logo-rules.js";
-import { cleanName } from "./squad-rules.js";
+import { NUMBER_PROBLEM, cleanName, duplicateNameMessage, parseShirtNumber } from "./squad-rules.js";
 import { addPlayer, loadSquad, removePlayer, renamePlayer } from "./squad-store.js";
 import { addTeam, archiveTeam, bringBackTeam, deleteTeam, loadTeams, removeOldSheetSetting, switchTeam, updateTeam } from "./team-store.js";
 import { rememberFirstTeamId, canSwitchTeams, cleanTeamForm, deleteRefusal, newGameFormFor, teamFormValues, teamValuesToSave } from "./team-rules.js";
@@ -353,6 +353,11 @@ function tap(handler) {
   };
 }
 
+/** GDA-73: the shirt number box read as { ok, value }. */
+function numberTyped() {
+  return parseShirtNumber(document.getElementById("num").value);
+}
+
 function nameTyped() {
   return cleanName(document.getElementById("nm").value);
 }
@@ -363,12 +368,38 @@ function showCannotOpen(error) {
   draw();
 }
 
+/** GDA-73: true (and the message shown, typed name and number kept) when the shirt number is not a whole number from 0 to 99. */
+function refuseNumber() {
+  if (numberTyped().ok) return false;
+  state.problem = NUMBER_PROBLEM;
+  drawKeepingTypedName();
+  return true;
+}
+
+/** GDA-197: true (and the problem line shown, typed name kept) when the name is already in this squad. */
+async function refuseDuplicate(name, exceptId) {
+  if (saving) return true; // A second tap in the same instant: the first one is already being checked or saved.
+  saving = true; // Held while checking so two quick taps cannot both pass the check.
+  let message;
+  try {
+    message = duplicateNameMessage(await squadNow(), name, exceptId);
+  } finally {
+    saving = false;
+  }
+  if (!message) return false;
+  state.problem = message;
+  drawKeepingTypedName();
+  return true;
+}
+
 /** Redraws the add or edit screen without losing what is typed in the name box. */
 function drawKeepingTypedName() {
   const typed = document.getElementById("nm").value;
+  const typedNumber = document.getElementById("num").value; // GDA-73: a refused number stays in its box
   draw();
   const box = document.getElementById("nm");
   box.value = typed;
+  document.getElementById("num").value = typedNumber;
   box.dispatchEvent(new Event("input")); // Keeps Save available or unavailable to match.
 }
 
@@ -484,7 +515,14 @@ async function saveGameThenShowLineUp() {
   saving = true;
   let gameId;
   try {
-    gameId = await addGame(db, state.form, currentTeam(), state.firstTeamId);
+    const team = currentTeam();
+    gameId = await addGame(db, state.form, team, state.firstTeamId);
+    // GDA-231: the team remembers the start choice last used (its default for the next game).
+    const startFromLast = state.form.startFromLast === true;
+    if ((team.startFromLast === true) !== startFromLast) {
+      await updateTeam(db, team.id, { startFromLast });
+      state.teams = state.teams.map((t) => (t.id === team.id ? { ...t, startFromLast } : t));
+    }
   } catch (error) {
     console.warn("Save failed", error);
     saving = false;
@@ -605,7 +643,7 @@ function saveLive(playerId, spot) {
     return saveThenShowLineUp(() => planPair(db, gameId, playerId, spot));
   }
   if (action === "move") {
-    return saveThenShowLineUp(() => moveFieldPlayer(db, gameId, playerId, spot, Date.now()));
+    return saveWithUndo(() => moveFieldPlayer(db, gameId, playerId, spot, Date.now()), "Move");
   }
   if (action === "reorder") {
     return saveThenShowLineUp(() => reorderBench(db, gameId, playerId, spot.playerId));
@@ -615,15 +653,22 @@ function saveLive(playerId, spot) {
 
 /** Swap, then Undo: saved first, shown after. Undo stays for about 5 seconds. */
 const UNDO_MS = 5000;
-async function saveSwap() {
+function saveSwap() {
+  return saveWithUndo(() => swapPlayers(db, state.gameId, Date.now()), "Swap", true);
+}
+
+/** Used by Swap and by a field-to-field move (GDA-198): `save` finishes with { before, eventId }. */
+async function saveWithUndo(save, what, planAllowed = false) {
   saving = true;
   try {
-    const done = await swapPlayers(db, state.gameId, Date.now());
+    const done = await save();
     state.games = await gamesNow();
     await refreshHistory();
-    state.undo = { before: done.before, eventId: done.eventId, until: Date.now() + UNDO_MS };
+    // A field move offers no Undo while a pair is planned (the button shows Swap then). Swap itself always does.
+    const planned = !planAllowed && (done?.before?.plannedPairs ?? []).length > 0;
+    state.undo = done && !planned ? { before: done.before, eventId: done.eventId, until: Date.now() + UNDO_MS } : null;
   } catch (error) {
-    console.warn("Swap did not save", error);
+    console.warn(what + " did not save", error);
     saving = false;
     state.problem = SAVE_PROBLEM;
     draw();
@@ -1031,16 +1076,22 @@ const actions = {
     state.editId = id;
     goTo("edit");
   }),
-  saveNew: tap(() => {
+  saveNew: tap(async () => {
     const name = nameTyped();
     if (name) {
-      saveThenShowSquad(() => addPlayer(db, name, state.currentTeamId, state.firstTeamId));
+      if (refuseNumber()) return;
+      if (await refuseDuplicate(name, null)) return;
+      const number = numberTyped().value;
+      saveThenShowSquad(() => addPlayer(db, name, state.currentTeamId, state.firstTeamId, number));
     }
   }),
-  saveRename: tap(() => {
+  saveRename: tap(async () => {
     const name = nameTyped();
     if (name) {
-      saveThenShowSquad(() => renamePlayer(db, state.editId, name));
+      if (refuseNumber()) return;
+      if (await refuseDuplicate(name, state.editId)) return;
+      const number = numberTyped().value;
+      saveThenShowSquad(() => renamePlayer(db, state.editId, name, number));
     }
   }),
   askRemove: tap(() => {

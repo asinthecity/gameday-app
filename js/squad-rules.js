@@ -23,6 +23,25 @@ export function initialsFor(name) {
   return letters.slice(0, 2).join("").toUpperCase();
 }
 
+export const NUMBER_PROBLEM = "Enter a whole number from 0 to 99";
+
+/**
+ * GDA-73: the shirt number typed in the box. Blank means no number (value null). Otherwise one or two digits
+ * (0 to 99; "07" is 7). Anything else (negative, decimal, 3 digits, letters) is refused: ok is false.
+ */
+export function parseShirtNumber(text) {
+  const typed = String(text ?? "").trim();
+  if (typed === "") {
+    return { ok: true, value: null };
+  }
+  return /^\d{1,2}$/.test(typed) ? { ok: true, value: Number(typed) } : { ok: false, value: null };
+}
+
+/** A player's shirt number if they have one (0 counts), otherwise null. Old players have none. */
+export function shirtNumberOf(player) {
+  return Number.isInteger(player?.number) ? player.number : null;
+}
+
 /**
  * The colour for a new player, taken in turn. The count includes removed
  * players, so it only ever goes up. The colour is stored with the player and
@@ -40,4 +59,20 @@ export function compareByName(a, b) {
 /** The squad as shown: removed players left out, in alphabetical order. */
 export function squadInOrder(allPlayers) {
   return allPlayers.filter((player) => player.active).sort(compareByName);
+}
+
+/** The same name for this check: spaces at either end and capitals are ignored. */
+const sameName = (a, b) => cleanName(a).toLowerCase() === cleanName(b).toLowerCase();
+
+/**
+ * The refusal shown when a first name is already in the squad (GDA-197), or "" if the name is free.
+ * `squad` is the one team's players still in the squad (removed players do not count).
+ * `exceptId` is the player being edited, who never clashes with themselves.
+ */
+export function duplicateNameMessage(squad, name, exceptId = null) {
+  const tidy = cleanName(name);
+  if (!squad.some((player) => player.active !== false && player.id !== exceptId && sameName(player.name, tidy))) {
+    return "";
+  }
+  return `${tidy} is already in the squad. Add a letter to tell them apart, e.g. ${tidy} M.`;
 }

@@ -2,7 +2,7 @@
 // fully saved or not changed at all. See game-rules.js for what a game holds.
 
 import { change, read } from "./db.js";
-import { SWAP, canDeleteGame, gameArchived, FINISHED, isInProgress, hereToggled, dotTurns, firstHalfCopyOf, lineUpMoved, SECOND_HALF, goalAdded, goalRemoved, playedToday, lineupKey, startedSecondHalf, undoneKickOff, isRemovedByUndo, restartedGame, isRemovedByRestartGame, endedHalf, reopenedHalf, benchReordered, planMoved, planBenchReordered, fieldMoved, pairPlanned, pairRemoved, swapEvent, swapUndone, swapped, gamesInOrder, halfEndCancelledEvent, halfEndEvent, halfStartEvent, movedOnto, newGame, nextCreatedOrder, newBye, positionChangeEvent, prePlaced, startedFirstHalf, withBenchOrder } from "./game-rules.js";
+import { SWAP, canDeleteGame, gameArchived, FINISHED, isInProgress, hereToggled, dotTurns, firstHalfCopyOf, lineUpMoved, SECOND_HALF, goalAdded, goalRemoved, playedToday, lineupKey, startedSecondHalf, undoneKickOff, isRemovedByUndo, restartedGame, isRemovedByRestartGame, endedHalf, reopenedHalf, benchReordered, planMoved, planBenchReordered, fieldMoved, pairPlanned, pairRemoved, swapEvent, swapUndone, swapped, gamesInOrder, halfEndCancelledEvent, halfEndEvent, halfStartEvent, movedOnto, newGame, latestFinishedGame, nextCreatedOrder, newBye, positionChangeEvent, prePlaced, startedFirstHalf, withBenchOrder } from "./game-rules.js";
 import { buildRecord, gameAtFullTime, withRecordCorrected } from "./record-rules.js";
 import { OPPOSITION_KEY, cleanList, ofOurTeam, withTeam } from "./opposition-rules.js";
 import { CLUBS_KEY, cleanClubs } from "./club-rules.js";
@@ -54,7 +54,7 @@ export function addGame(db, form, team, firstTeamId) {
     tx.objectStore("players").getAll().onsuccess = (players) => {
       games.getAll().onsuccess = (event) => {
         const squad = squadInOrder(ofTeam(players.target.result, teamId, firstTeamId));
-        games.add(withTeamId(newGame(form, id, nextCreatedOrder(event.target.result), squad, team), teamId));
+        games.add(withTeamId(newGame(form, id, nextCreatedOrder(event.target.result), squad, team, latestFinishedGame(ofTeam(event.target.result, teamId, firstTeamId))), teamId));
         answer(id);
       };
     };
@@ -168,11 +168,11 @@ export function unplanPair(db, gameId, benchId) {
   return changeLive(db, gameId, (game) => ({ game: pairRemoved(game, benchId) }));
 }
 
-/** A field player moves onto another or an empty position, logged with the time. */
+/** A field player moves onto another or an empty position, logged with the time. Finishes with { before, eventId } for Undo (GDA-198). */
 export function moveFieldPlayer(db, gameId, playerId, spot, at) {
   return changeLive(db, gameId, (game) => {
     const moved = fieldMoved(game, playerId, spot);
-    return moved && { game: moved.game, event: positionChangeEvent(gameId, moved.changes, at, lineupKey(game)) };
+    return moved && { game: moved.game, event: positionChangeEvent(gameId, moved.changes, at, lineupKey(game)), answer: { before: game } };
   });
 }
 
@@ -192,7 +192,7 @@ export function swapPlayers(db, gameId, at) {
   });
 }
 
-/** Undo after Swap: puts the game back and removes the saved swap, together. */
+/** Undo after Swap or a field move: puts the game back and removes the saved swap, together. */
 export function undoSwap(db, gameId, before, eventId) {
   return changeLive(db, gameId, (game) => ({ game: swapUndone(game, before), deleteEventId: eventId }));
 }

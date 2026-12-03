@@ -48,7 +48,7 @@ export function isBlank(text) {
 
 /** What the New game screen holds before anything is typed. `marked` lists fields showing Needed. */
 export function blankGameForm() {
-  return { date: "", kickOff: "", opposition: "", venueTag: "", venue: "", rotationMinutes: ROTATION_MINUTES, rotationExtraSeconds: 0, carryRotationOrder: true, carryBenchTime: true, showSeasonChart: true, showRotationCounts: true, marked: {} };
+  return { date: "", kickOff: "", opposition: "", venueTag: "", venue: "", rotationMinutes: ROTATION_MINUTES, rotationExtraSeconds: 0, carryRotationOrder: true, carryBenchTime: true, showSeasonChart: true, showRotationCounts: true, startFromLast: false, marked: {} };
 }
 
 /**
@@ -142,7 +142,7 @@ function emptyLineUp(places = POSITION_COUNT) {
  *
  * `squad` is the squad in alphabetical order. It fills the first half only.
  */
-export function newGame(form, id, createdOrder, squad, team = null) {
+export function newGame(form, id, createdOrder, squad, team = null, lastGame = null) {
   // GDA-22: the game takes the team's size, half length and starting shape, fixed for this game.
   // With no team given (older callers and tests) it is the old 9 a side, 3-3-2, 25 minutes.
   const halfMinutes = team?.halfMinutes ?? HALF_MINUTES;
@@ -169,7 +169,8 @@ export function newGame(form, id, createdOrder, squad, team = null) {
     absent: [],
     lineups: { firstHalf: emptyLineUp(placeCount(formation)), secondHalf: emptyLineUp(placeCount(formation)) },
   };
-  return prePlaced(game, squad);
+  // GDA-231: the switch is on and the team's latest finished game left a kick-off copy: start from it (see lastLineupFor).
+  return prePlaced(game, squad, form.startFromLast === true ? lastLineupFor(lastGame, formation) : null);
 }
 
 /** Copies a game with a different first-half line-up. */
@@ -202,18 +203,52 @@ export function needsPrePlacing(game) {
 }
 
 /**
- * Fills the first half in squad order: goal, then defence, midfield and forwards,
- * each left to right. Whoever is left is on the bench. This runs once per game:
- * after that the line-up belongs to the coach, so it never runs again. With no
- * players there is nothing to place, so the game waits until there are some.
+ * Sets up the first half of a new game (GDA-217): every position empty and the whole
+ * squad on the bench, A to Z. The coach drags players on. This runs once per game:
+ * after that the line-up belongs to the coach, so it never runs again (a game already
+ * filled is never touched). With no players there is nothing to place, so the game
+ * waits until there are some.
  */
-export function prePlaced(game, squad) {
+export function prePlaced(game, squad, start = null) {
   if (!needsPrePlacing(game) || squad.length === 0) {
     return game;
   }
-  const positions = game.lineups.firstHalf.positions.map((_, place) => squad[place]?.id ?? null);
-  const placed = withFirstHalf(game, { status: PLANNED, positions });
-  return withBenchOrder(placed, squad); // The bench starts A to Z.
+  const inSquad = (id) => squad.some((player) => player.id === id);
+  // GDA-231: a copied line-up keeps each place; a player no longer in the squad leaves that place empty.
+  const positions = game.lineups.firstHalf.positions.map((_, index) => (start && inSquad(start.positions[index]) ? start.positions[index] : null));
+  const placed = withFirstHalf({ ...game, ...(start ? { benchOrder: start.benchOrder } : {}) }, { status: PLANNED, positions });
+  return withBenchOrder(placed, squad); // The bench starts A to Z, or (copied) last game's bench order first, then everyone else A to Z.
+}
+
+/**
+ * GDA-231: the team's latest finished game: latest date, then latest kick-off, then the one made last.
+ * A bye is not a game. Null if there is none.
+ */
+export function latestFinishedGame(games) {
+  const finished = games.filter((game) => game.state === FINISHED && !game.bye);
+  const key = (game) => `${game.date ?? ""}|${game.kickOff ?? ""}|${String(game.createdOrder ?? 0).padStart(10, "0")}`;
+  return finished.reduce((best, game) => (best === null || key(game) > key(best) ? game : best), null);
+}
+
+/**
+ * GDA-231: the line-up to copy from `lastGame`, or null (a fresh start) when it has no kick-off copy
+ * (finished before this version) or its formation differs from the new game's. Nothing is said about the fallback.
+ */
+export function lastLineupFor(lastGame, formation) {
+  const start = lastGame?.startLineup;
+  if (!start || start.formation !== formation || !Array.isArray(start.positions) || start.positions.length !== placeCount(formation)) {
+    return null;
+  }
+  return { positions: start.positions, benchOrder: start.benchOrder ?? [] };
+}
+
+/** GDA-231: the small kick-off copy a finished game keeps (positions and bench order only), or null if it has no kick-off copy. */
+export function startLineupOf(game) {
+  const saved = game.atKickOff?.firstHalf;
+  if (!saved) {
+    return null;
+  }
+  return { formation: saved.formation, positions: [...saved.lineups.firstHalf.positions], benchOrder: [...(saved.benchOrder ?? [])] };
 }
 
 /**
