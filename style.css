@@ -44,6 +44,9 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
   background: var(--grad-hero); border-radius: var(--r-hero);
 }
 .hdr h1 { margin: 0; font-size: var(--fs-title); font-weight: var(--bold); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* GDA-238: the title is centred in the band on every page (Home's band keeps its logo, title and menu). The space the back button takes on the left is given back on the right, so the title sits in the middle of the band. */
+.hdr:not(.homeHdr) h1 { text-align: center; }
+.hdr:not(.homeHdr) .back + h1 { padding-right: calc(var(--s44) + var(--s8)); }
 .back { flex: none; width: var(--s44); height: var(--s44); border: 0; border-radius: var(--r-round); background: var(--back-fill); color: var(--ink); padding: 0; display: flex; align-items: center; justify-content: center; }
 .back svg { width: var(--s24); height: var(--s24); }
 .tag { flex: none; background: var(--card); color: var(--status-text); border-radius: var(--r-tag); padding: var(--s2) var(--s7); font-size: var(--fs-small); font-weight: var(--bold); }
@@ -55,16 +58,15 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 }
 /* Buttons (GDA-99, FPL style GDA-130): standard (the plain .btn above: lilac pill), primary (cyan-to-violet gradient, dark text),
    solid primary (dark purple, white text: Send now, Opposition goal), danger, disabled. A press makes the fill slightly darker. */
-.btn:active, .back:active, .cog:active, .ic:active { filter: brightness(.92); }
-.btn.pri { background: var(--go); background-origin: border-box; border-color: transparent; color: var(--ink); font-weight: var(--bold); } /* GDA-211: bold only on the one main action */
-.btn.big { min-height: var(--s60); }
+.btn:active, .back:active, .ic:active { filter: brightness(.92); }
+.btn.pri { min-height: var(--main-h); background: var(--go); background-origin: border-box; border-color: transparent; color: var(--ink); font-weight: var(--bold); } /* GDA-211: bold only on the one main action */
 .btn.del { background: var(--danger); border-color: var(--danger); color: var(--card); font-weight: var(--bold); } /* the confirm is the sheet's one main action */
 .btn[disabled] { background: var(--btn); border-color: transparent; color: var(--btn-off-ink); opacity: 1; cursor: default; filter: none; }
 .acts { flex: none; padding: var(--s8) var(--s12) calc(var(--s8) + env(safe-area-inset-bottom)); border-top: var(--bw) solid var(--line); background: var(--page); }
-.acts .btn { min-height: var(--s56); }
+.acts .btn { min-height: var(--main-h); }
 .msg { font-size: var(--fs-title); font-weight: var(--bold); text-align: center; padding: var(--s28) 0 var(--s4); }
 .problem { margin: 0; font-weight: var(--bold); color: var(--danger); }
-.av { width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: var(--bold); font-size: var(--fs-body); color: var(--ink); border: var(--bw) solid var(--card); box-shadow: var(--ring); }
+.av { width: 100%; height: 100%; border-radius: var(--r-round); display: flex; align-items: center; justify-content: center; font-weight: var(--bold); font-size: var(--fs-body); color: var(--ink); border: var(--bw) solid var(--card); box-shadow: var(--ring); }
 .c0 { background: var(--av0); } .c1 { background: var(--av1); } .c2 { background: var(--av2); } .c3 { background: var(--av3); }
 /* GDA-75: on the pitch and bench a player with no photo is a white disc with dark initials. */
 .lu .av.c0, .lu .av.c1, .lu .av.c2, .lu .av.c3, .lu .av.c4, .lu .av.c5, .lu .av.c6, .lu .av.c7 { background: var(--av-disc, var(--card)); }
@@ -154,7 +156,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 /* Keeper (GDA-85, GDA-114): a small white disc with a green glove at the circle's bottom-left (also kept by a player who has had a full turn in goal) (no "GK" text, GDA-99). */
 .em { background: transparent; border: var(--bw-signal) dashed var(--muted); }
 /* The glove badge on the keeper before kick-off (the line-up screens). During a half the glove is a dot instead (GDA-156). */
-.gkb:not(.dot) { position: absolute; left: calc(-1 * var(--s6)); bottom: 0; z-index: 3; width: var(--s21); height: var(--s21); border-radius: 50%; background: var(--card); color: var(--brand-bright); box-shadow: 0 var(--bw) var(--s3) var(--shadow); display: flex; align-items: center; justify-content: center; }
+.gkb:not(.dot) { position: absolute; left: calc(-1 * var(--s6)); bottom: 0; z-index: 3; width: var(--s21); height: var(--s21); border-radius: var(--r-round); background: var(--card); color: var(--brand-bright); box-shadow: 0 var(--bw) var(--s3) var(--shadow); display: flex; align-items: center; justify-content: center; }
 .gkb:not(.dot) svg { width: var(--s15); height: var(--s15); }
 .tight .gkb:not(.dot) { width: var(--s18); height: var(--s18); left: calc(-1 * var(--s5)); bottom: 0; }
 .tight .gkb:not(.dot) svg { width: var(--s13); height: var(--s13); }
@@ -200,7 +202,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 @media (prefers-reduced-motion: reduce) { .clk #clock.pulse { animation: none; color: var(--tag-off); } } /* a steady pink instead of a pulse */
 /* GDA-154 (Ben, 2026-11-15): the head bar no longer turns pink over the half length; it stays white. The "over" class still marks time up (tests use it). */
 .logo { flex: none; height: var(--s26); width: auto; max-width: var(--s34); display: block; }
-.logo.disc { width: var(--s26); border-radius: 50%; background: var(--btn); display: flex; align-items: center; justify-content: center; font-size: var(--fs-small); font-weight: var(--bold); }
+.logo.disc { width: var(--s26); border-radius: var(--r-round); background: var(--btn); display: flex; align-items: center; justify-content: center; font-size: var(--fs-small); font-weight: var(--bold); }
 .tn { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: var(--bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tg { flex: none; font-size: var(--fs-big); font-weight: var(--bold); line-height: 1; font-variant-numeric: tabular-nums; }
 /* The ‹ and › arrows on the four game screens (GDA-95): 44 x 44, in the same top row box (.clk) on every one. */
@@ -278,7 +280,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
    white outline and soft shadow of the old number badge and overlaps its neighbour by 2px so the row reads as one group.
    The row is centred under the circle and hangs a few px below it; the initial is raised to stay clear of it. */
 .dots { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(-1 * var(--s6)); z-index: 2; height: var(--s20); display: flex; align-items: center; white-space: nowrap; pointer-events: none; }
-.dot { flex: none; width: var(--s20); height: var(--s20); box-sizing: border-box; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: var(--fs-small); line-height: 1; box-shadow: var(--ring-dot); }
+.dot { flex: none; width: var(--s20); height: var(--s20); box-sizing: border-box; border-radius: var(--r-round); display: flex; align-items: center; justify-content: center; font-size: var(--fs-small); line-height: 1; box-shadow: var(--ring-dot); }
 .dot + .dot { margin-left: calc(-1 * var(--s2)); }
 .dot.dk, .dot.gl { background: var(--turn-had); color: var(--card); }
 /* GDA-156: the first (numbered) dot sits on top of the second, which sits on top of the third */
@@ -299,13 +301,13 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 .lu .slot .ci { margin: 0 0 var(--dots-hang); }
 .lu .ci .in { display: block; }
 .lu .av { line-height: 1; }
-/* GDA-160: a bench player's ring and time tag are the pill's colour for that player's own wait (white to strong pink); the ring never goes paler than --ring-floor.
+/* GDA-160: a bench player's ring and time tag are the pill's colour for that player's own wait (white to strong pink); the ring is always the full --tag-off pink (GDA-247); only its filled length shows progress.
    White words on the tag from the same point as on the pill (class wh). No red anywhere on the bench. */
-.row.live .slot { --wait-fade: 0; --wait-colour: color-mix(in srgb, var(--tag-off) calc(var(--wait-fade) * 100%), var(--card)); --ring-colour: color-mix(in srgb, var(--tag-off) calc(max(var(--wait-fade), var(--ring-floor)) * 100%), var(--card)); }
-.row.live .r1 { stroke: var(--ring-colour); }
+.row.live .slot { --wait-fade: 0; --wait-colour: color-mix(in srgb, var(--tag-off) calc(var(--wait-fade) * 100%), var(--card)); }
+.row.live .r1 { stroke: var(--tag-off); }
 .row.live .tm { background: var(--wait-colour); }
 .row.live .slot.wh .tm { color: var(--card); }
-@supports not (background: color-mix(in srgb, red 50%, white)) { .row.live .slot { --wait-colour: var(--tag-off); --ring-colour: var(--tag-off); } } /* so the initials' box is as tall as the letters and centres exactly */
+@supports not (background: color-mix(in srgb, red 50%, white)) { .row.live .slot { --wait-colour: var(--tag-off); } } /* so the initials' box is as tall as the letters and centres exactly */
 .lu .row.live .tm { top: 0; }
 .lu .row.live.many .tm { top: auto; } /* the bench time tag starts at the ring box's top edge, so it stays clear of the centred initials (7 or more subs: see .many below) */
 .lu .dots { bottom: calc(-1 * var(--dots-hang)); }
@@ -321,9 +323,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 .row.live.many .ci.dotted .dots { bottom: auto; top: calc(100% + var(--s10)); }
 
 /* Rotation chip, stepper and sheet (GDA-32) */
-.cog { flex: none; width: var(--s48); height: var(--s48); margin-left: var(--s8); padding: 0; border: 0; border-radius: var(--r-control); background: var(--btn); color: var(--ink); line-height: 1; display: flex; align-items: center; justify-content: center; }
-.cog svg, .ic svg { width: var(--s24); height: var(--s24); }
-.hdr .cog { margin-left: 0; }
+.ic svg { width: var(--s24); height: var(--s24); }
 /* Settings in the bottom row of the game screen (GDA-75). */
 /* GDA-86: carry-over switches: a plain settings list around native switch inputs */
 .swlist { display: flex; flex-direction: column; gap: var(--s6); }
@@ -352,17 +352,17 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 .pl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; overflow: visible; }
 .px { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
 .xx { position: absolute; width: var(--s44); height: var(--s44); margin: calc(-1 * var(--s22)) 0 0 calc(-1 * var(--s22)); padding: 0; border: 0; background: none; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
-.xx span { width: var(--s26); height: var(--s26); border-radius: 50%; background: var(--card); border: var(--bw-signal) solid var(--ink); color: var(--ink); font-size: var(--fs-title); font-weight: var(--bold); line-height: 1; display: flex; align-items: center; justify-content: center; }
+.xx span { width: var(--s26); height: var(--s26); border-radius: var(--r-round); background: var(--card); border: var(--bw-signal) solid var(--ink); color: var(--ink); font-size: var(--fs-title); font-weight: var(--bold); line-height: 1; display: flex; align-items: center; justify-content: center; }
 
 
 /* The swap pill (GDA-125): 112 x 60 in the pitch's bottom-right corner, in the keeper's row. One size in every state; only fill, outline and words change.
-   GDA-140: the pill and its outer ring fade from white to the OFF-tag pink as Swap Time nears (--pill-fade, 0 to 1, set by drawSwapPill) and stay pink
+   GDA-140/247: the pill fills from white to the OFF-tag pink over the last 15 s before Swap Time (--pill-fade, 0 to 1, set by drawSwapPill) and stay pink
    when late; no red on the pill. Words always carry the message, not colour alone. */
 .pill { position: absolute; right: var(--s10); bottom: var(--s6); z-index: 6; box-sizing: border-box; width: var(--s64); height: var(--s64); border-radius: var(--r-round); overflow: hidden; --pill-fade: 0; --pill-colour: color-mix(in srgb, var(--tag-off) calc(var(--pill-fade) * 100%), var(--card)); background: var(--pill-colour); color: var(--ink); box-shadow: 0 0 0 var(--s2) var(--card), var(--ring-drop), var(--shadow-fab); display: flex; align-items: center; justify-content: center; }
 .pill .ptx { position: relative; display: flex; flex-direction: column; align-items: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill .lg { font-size: var(--fs-title); font-weight: var(--bold); line-height: var(--s22); }
 .pill .md { font-size: var(--fs-pill-time); font-weight: var(--bold); line-height: var(--s18); }
-.pill .pr .r1 { stroke: color-mix(in srgb, var(--tag-off) calc(max(var(--pill-fade), var(--ring-floor)) * 100%), var(--card)); stroke-linecap: round; } /* GDA-164: the same pink fade as the bench rings, never violet, never paler than the floor */
+.pill .pr .r1 { stroke: var(--tag-off); stroke-linecap: round; } /* GDA-247: the ring is always the full pink, like the bench rings; only its length shows progress */
 .pill .sm { font-size: var(--fs-pill-word); font-weight: var(--bold); line-height: var(--s12); letter-spacing: var(--tracking-caps); }
 .pill.timeup { background: var(--grad-alert); }
 .pill.white { color: var(--card); } /* GDA-140 (Ben, version 78): white words on the dark pink at Swap Time and late (3.6:1, large bold text) */
@@ -372,6 +372,9 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 .pill .pr path { fill: none; }
 .pill.timeup .pr { display: none; }
 .pill.timeup { box-shadow: var(--shadow-fab); }
+/* GDA-242: nobody on the bench: the pill's disabled look (as .btn[disabled]), same size, no ring. Back to normal when someone is on the bench. */
+.pill.off { background: var(--btn); color: var(--btn-off-ink); }
+.pill.off .pr { display: none; }
 .pill.undo { background: var(--btn); box-shadow: var(--ring), var(--shadow-fab); }
 .pill .pu { display: flex; flex-direction: column; align-items: center; font-size: var(--fs-small); font-weight: var(--bold); line-height: var(--s14); } /* GDA-164: round Undo, arrow above the word */
 .pill .pu svg { width: var(--s20); height: var(--s20); }
@@ -388,11 +391,6 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 .fscore { display: flex; justify-content: center; padding: var(--s20) 0; }
 .hdr .score { flex: none; font-size: var(--fs-big); }
 .acts.game { border-top: 0; padding: var(--s4) var(--s12) calc(var(--s6) + env(safe-area-inset-bottom)); }
-.gr { display: flex; gap: var(--s8); }
-.gr .btn { flex: 1; min-width: 0; height: var(--s64); min-height: var(--s64); font-size: var(--fs-body); line-height: 1.15; padding: 0 var(--s4); }
-/* The main button of a half screen (Start / End Half / Resume half): same spot in all three states. */
-.gr .btn.main { flex: 1; min-width: 0; font-weight: var(--bold); }
-.gr .btn.main:disabled { line-height: 1.2; }
 .sheet .pair { display: flex; gap: var(--s10); }
 .sheet .pair .btn { flex: 1; }
 
@@ -402,7 +400,7 @@ button { -webkit-appearance: none; appearance: none; font: inherit; color: inher
 /* GDA-166: the score panel (logos above names, score in the middle) and the Full Time header (one centred title). */
 .pb { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--s4); padding: var(--s16) var(--s12); }
 .pt2 { display: flex; flex-direction: column; align-items: center; gap: var(--s6); min-width: 0; }
-.pt2 .logo { width: var(--s48); height: var(--s48); max-width: none; border-radius: 50%; object-fit: cover; font-size: var(--fs-body); }
+.pt2 .logo { width: var(--s48); height: var(--s48); max-width: none; border-radius: var(--r-round); object-fit: cover; font-size: var(--fs-body); }
 .pt2 .logo.pic { width: var(--s48); height: var(--s48); border-radius: 0; object-fit: contain; } /* a real crest is shown whole, never cropped to a circle (Ben, 2026-11-18) */
 .ptn { width: 100%; text-align: center; font-size: var(--fs-body); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .pm { font-size: var(--fs-big); font-weight: var(--bold); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -462,8 +460,6 @@ button.photoBig { position: relative; }
 .logoBadge { position: absolute; right: 0; bottom: 0; width: var(--s32); height: var(--s32); border-radius: var(--r-round); background: var(--card); color: var(--ink); box-shadow: var(--ring); display: flex; align-items: center; justify-content: center; pointer-events: none; } /* GDA-224: same look as the round white list button on the pitch (.vsw) */
 .logoBadge svg { width: var(--s16); height: var(--s16); }
 button.photoBig .logo.bigLogo.pic { border-radius: 0; object-fit: contain; } /* a picked logo is shown whole, never cropped to a circle (Ben, 2026-12-01); the initials disc stays round */
-.photoNote { margin: 0; font-size: var(--fs-small); color: var(--muted); }
-.photoBlock .btn.redtext { background: var(--btn); }
 
 /* Move and zoom (GDA-119): the photo sits behind a ring; the dark outside of the ring is the --scrim. The stage blocks page scrolling so a finger drags the photo. */
 .cropStage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -473,7 +469,7 @@ button.photoBig .logo.bigLogo.pic { border-radius: 0; object-fit: contain; } /* 
 .cropZoom { flex: none; padding: var(--s16) var(--s24) var(--s8); display: flex; }
 .cropZoom input { flex: 1; min-height: var(--s44); margin: 0; accent-color: var(--brand-bright); }
 .cropBtns { flex: none; display: flex; gap: var(--s12); padding: var(--s8) var(--s16) var(--s24); }
-.cropBtns .btn { flex: 1; min-height: var(--s56); font-size: var(--fs-title); }
+.cropBtns .btn { flex: 1; min-height: var(--main-h); font-size: var(--fs-title); }
 
 /* Who is here list in the Game details sheet (GDA-43): scrolls if the squad is long. */
 /* Who is here row and the reusable player picker (GDA-43). */
@@ -485,13 +481,13 @@ button.photoBig .logo.bigLogo.pic { border-radius: 0; object-fit: contain; } /* 
 .pgrid.cols4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pgrid { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; padding: var(--s12) var(--s10); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s8); align-content: start; }
 .pfoot { flex: none; display: flex; gap: var(--s8); padding: var(--s10) var(--s12) calc(var(--s14) + env(safe-area-inset-bottom)); background: var(--page); }
-.pfoot .btn { min-height: var(--s60); }
+.pfoot .btn { min-height: var(--main-h); } /* GDA-237: the whole footer bar is Main height, so a pair lines up */
 .pfoot .btn.pri { flex: 1; }
 .pfoot .btn.redtext { flex: 1; }
 .ptile { position: relative; height: var(--s94); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s5); padding: var(--s4); border: var(--bw-signal) solid transparent; border-radius: var(--r-card); background: var(--card); font: inherit; color: var(--ink); }
 .pav { width: var(--s52); height: var(--s52); flex: none; }
 .pnm { font-size: var(--fs-body); font-weight: var(--bold); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pchk { position: absolute; top: var(--s5); right: var(--s5); width: var(--s26); height: var(--s26); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: var(--fs-body); font-weight: var(--bold); border: var(--bw-signal) solid var(--muted); background: var(--card); color: var(--card); }
+.pchk { position: absolute; top: var(--s5); right: var(--s5); width: var(--s26); height: var(--s26); border-radius: var(--r-round); display: flex; align-items: center; justify-content: center; font-size: var(--fs-body); font-weight: var(--bold); border: var(--bw-signal) solid var(--muted); background: var(--card); color: var(--card); }
 /* Who is here? (GDA-135): every tile has the same 2px edge, so ticking moves nothing. Here = pale cyan, violet edge, tick badge. Not here = lilac, dashed edge, white disc, empty circle. The tick and the dashes carry the meaning, not colour. */
 .ptile.here, .ptile.away { border: var(--bw-signal) solid var(--brand-bright); background: var(--here-bg); }
 .ptile.here .pchk { background: var(--brand); border-color: var(--brand); }
@@ -510,15 +506,14 @@ button.photoBig .logo.bigLogo.pic { border-radius: 0; object-fit: contain; } /* 
 .vtBtn input:checked + span { background: var(--card); box-shadow: 0 var(--bw) var(--s3) var(--shadow); font-weight: var(--bold); }
 .vtBtn input:focus-visible + span { outline: var(--bw-signal) solid var(--ink); }
 
-/* Who scored? (GDA-90/91): the picker, above the score header (its z-index is 21), with two sections and a footer. */
+/* Who scored? (GDA-90/91, GDA-248): a full page above the score header (its z-index is 21): hero band, tabs, then the tab's pane. */
 .scrim#goalDialog { z-index: 30; align-items: stretch; }
 #goalDialog .sheet.picker { height: 100%; border-radius: 0; }
-/* GDA-135: Who scored? has the hero band like every other screen, with the Summary pill and a round close button on it. */
-#goalDialog .phead { padding: calc(var(--s12) + env(safe-area-inset-top)) var(--s12) var(--s12) var(--s16); min-height: calc(var(--s68) + env(safe-area-inset-top)); background: var(--grad-hero); border-radius: var(--r-hero); }
-#goalDialog .pkx { background: var(--back-fill); }
-.glbl { grid-column: 1 / -1; }
+#goalDialog .htabs { flex: none; margin: 0 var(--s12); }
+.gpane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.glist { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s12); }
 .gagainst { flex: none; display: flex; flex-direction: column; gap: var(--s6); padding: var(--s10) var(--s12); border-top: var(--bw) solid var(--line); }
-.gagainst .btn { min-height: var(--s60); }
+.gagainst .btn { min-height: var(--main-h); }
 .ptile.og { border: var(--bw-signal) dashed var(--edge); }
 .ptile.og .av { font-size: var(--fs-body); }
 .ptile.og .pnm { font-size: var(--fs-body); }
@@ -537,7 +532,7 @@ button.photoBig .logo.bigLogo.pic { border-radius: 0; object-fit: contain; } /* 
 .hint { margin-top: var(--s6); font-size: var(--fs-body); font-weight: var(--regular); color: var(--muted); }
 .hint[hidden] { display: none; }
 /* Team logo (GDA-126): a picture or initials disc, always a circle. Home header size, and the team form's big size. */
-.logo.pic { width: var(--s26); border-radius: 50%; object-fit: cover; }
+.logo.pic { width: var(--s26); border-radius: var(--r-round); object-fit: cover; }
 .side .logo.pic { width: var(--s26); height: var(--s26); max-width: none; border-radius: 0; object-fit: contain; } /* live score bar: a real crest whole, never cropped to a circle (Ben, 2026-11-18) */
 .logo.homeLogo { width: var(--s56); height: var(--s56); max-width: none; font-size: var(--fs-title); }
 .logo.bigLogo { width: 100%; height: 100%; max-width: none; font-size: var(--fs-big); }
@@ -577,13 +572,10 @@ input:focus, input:focus-visible { outline: var(--bw-signal) solid var(--focus);
 .tickCol { flex: none; width: var(--s16); }
 .mi.teamItem .tmName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .logo.homeLogo.disc { border-radius: var(--r-round); font-weight: var(--bold); }
-/* The team list drops down from the band; the menu's version line is small and grey at the bottom. */
+/* The team list drops down from the band. */
 .pop.teamList { top: 100%; left: var(--s16); right: var(--s16); min-width: 0; }
 .team .tsize, .mi .tsize { color: var(--muted); }
 .mi.teamItem .tsize { font-weight: var(--regular); }
-.exportHint { padding: var(--s4) var(--s14) var(--s8); font-size: var(--fs-small); color: var(--muted); }
-.countNote { padding: 0 var(--s14) var(--s8); font-size: var(--fs-small); color: var(--muted); }
-.ver { padding: var(--s12) var(--s14) var(--s8); border-top: var(--bw) solid var(--line); font-size: var(--fs-small); color: var(--muted); }
 
 /* GDA-108 / GDA-81 / GDA-110: Summary page, hold sheet. Same cards, rows, tiles and switches as elsewhere; tokens only. */
 .pkx.txt { width: auto; padding: 0 var(--s16); border-radius: var(--r-pill); font-size: var(--fs-body); }
@@ -599,7 +591,19 @@ button.tl.them { text-align: right; }
 #potdValue .mini { flex: none; width: var(--s36); height: var(--s36); }
 #potdValue .mini .av { font-size: var(--fs-small); }
 .tl .t { flex: none; width: var(--s64); font-weight: var(--bold); color: var(--muted); font-variant-numeric: tabular-nums; }
-/* GDA-155: the plain "Edit goals" text link at the foot of a finished game's goal card. */
+/* GDA-245: the Scorers tab on Full Time. Name, 8 (--s8), balls 2 apart (--s2), 12 (--s12), then the times (14, regular, muted). Opposition mirrored. */
+.sc { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s12); row-gap: var(--s2); min-height: var(--tap); align-content: center; }
+.sc .snm { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--s8); }
+.sc .sbl { display: inline-flex; align-items: center; gap: var(--s2); }
+.sc .ball { display: inline-flex; width: var(--fs-body); height: var(--fs-body); }
+.sc .ball svg { width: 100%; height: 100%; }
+.sc .stm { font-size: var(--fs-times); font-weight: var(--regular); color: var(--muted); display: flex; flex-wrap: wrap; column-gap: var(--s8); }
+.sc .stm span { white-space: nowrap; }
+.sc.them { justify-content: flex-end; text-align: right; flex-wrap: nowrap; }
+.sc.them .snm { color: var(--muted); }
+.sc.them .stm { justify-content: flex-end; }
+#goalsCard .htabs { margin-bottom: var(--s8); }
+/* GDA-155: the plain "Add goal" text link at the foot of a finished game's goal card. */
 .elink { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--tap); margin-top: var(--s4); padding: 0; border: 0; background: none; color: var(--brand); font: inherit; text-decoration: underline; }
 .nt { gap: var(--s6); white-space: pre-line; }
 .nt b { font-size: var(--fs-body); }
@@ -649,8 +653,6 @@ button.tl.them { text-align: right; }
 
 /* GDA-121: Interchange history. Same card, row and goal-timeline patterns as the Summary page; bold only on the headings (11-visual-style.md section 7). */
 .hd { font-size: var(--fs-title); font-weight: var(--bold); }
-/* Interchange history: the title is centred on the band (GDA-135). */
-.hdr.mid h1 { text-align: center; padding-right: calc(var(--s44) + var(--s8)); }
 .colh { font-size: var(--fs-small); color: var(--muted); margin-top: var(--s2); }
 .tally { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tally th { padding: 0; text-align: left; font-weight: var(--regular); }
@@ -679,7 +681,6 @@ button.tl.them { text-align: right; }
 .lu.setup .row { padding-bottom: 0; }
 .lu.setup .row .slot .nm { margin-bottom: 0; } /* these three give back the 14px the chart's room under each circle takes, so the pitch keeps its height */
 .lu.setup .row .t, .swhead { letter-spacing: var(--tracking-caps); }
-.acts.setup .gr .btn, .acts.setup .gr .btn.main { height: var(--s56); min-height: var(--s56); }
 /* 7 or more subs: one row, the discs stay 44px and the names are cut with "..." (GDA-134). */
 .lu.setup .row.many { flex-wrap: nowrap; justify-content: space-between; }
 .lu.setup .row.many .slot { flex: 1 1 0; max-width: none; min-width: 0; }
@@ -693,6 +694,17 @@ button.tl.them { text-align: right; }
 .lu.setup .row.fan .nm, .lu.setup .row.fan .sch { visibility: hidden; } /* the season chart's dashes would run together into one line; hidden (not removed) so the row keeps its height */
 .lu.setup .row.fan .slot:not(:first-of-type) .av { padding-left: calc(var(--s44) - var(--step)); }
 
+/* GDA-255: a bench of 8 to 14 in two rows (class "two", with "many" for its compact tag and dots). 7 across at the normal 44px circle, names shown,
+   filled left to right; no overlap, no fan. 7 or fewer on the bench is one row as before. */
+.row.two { justify-content: flex-start; }
+.row.two .slot, .lu.setup .row.two .slot { flex: 0 0 calc(100% / 7); max-width: none; min-width: 0; }
+.lu.setup .row.two { flex-wrap: wrap; justify-content: flex-start; }
+.lu.setup .row.two .slot { padding: 0; } /* the line-up's two rows give back 4px per row so the pitch keeps 348px or more at 393x759 */
+.row.live.many.two { height: auto; min-height: calc(var(--s82) + var(--s18)); --spare: 0px; }
+.row.live.many.two .ci { width: calc(var(--circle-bench-wrap) + var(--s8)); height: calc(var(--circle-bench-wrap) + var(--s8)); }
+.row.live.many.two .av { width: var(--circle-bench-wrap); height: var(--circle-bench-wrap); }
+.lu .row.live.many.two .ci { margin-bottom: calc(var(--dots-hang) + var(--s16)); } /* the compact tag and dots hang 30px under the circle, so each row keeps room for them above the next row's name */
+
 /* GDA-133: the live game. White name plates on the pitch (as the line-up has them, GDA-134), 12px bold; the plate is as tall as the old name line. */
 .lu .pitch .nm.none { background: none; } /* GDA-139: an empty position has no name plate (it keeps its height) */
 /* GDA-164: no plate. Ink text with a slight white glow, same size as the bench names (12px on 5-across and tight rows, as the bench does with 7+ subs). */
@@ -702,12 +714,9 @@ button.tl.them { text-align: right; }
 .row.live .pt { right: auto; left: 50%; top: calc(-1 * var(--s8)); transform: translateX(-50%); }
 /* 7 or more subs: compact one row. Ring box 44px, initials inside, order number top-left, time pill centred on the ring's bottom edge, name 12px below it. */
 .row.live.many .tm { left: 50%; right: auto; top: auto; bottom: calc(-1 * var(--s9)); transform: translateX(-50%); }
-/* End Half / Resume half and Settings on the live game: the same 56px pill and round button as the line-up (GDA-133). */
-.acts.game:not(.setup) .gr .btn, .acts.game:not(.setup) .gr .btn.main { height: var(--s56); min-height: var(--s56); }
 
 /* GDA-120: Settings is a round 56px button. On a pitch it is 8px in from the bottom-left corner, mirroring the swap pill (same ring, same layer).
    At Full Time it sits left of "End game and save" in a row (.endrow). */
-.cog.corner { width: var(--s56); height: var(--s56); margin-left: 0; border-radius: var(--r-round); }
 .endrow { display: flex; align-items: center; gap: var(--s8); }
 .endrow .btn { flex: 1; min-width: 0; }
 /* The row under the pitch holds only an error message; with nothing in it it takes no room. */
@@ -889,14 +898,16 @@ button.tl.them { text-align: right; }
 .wMain { margin: auto 0; display: flex; flex-direction: column; align-items: center; } /* centred when there is room; the buttons follow in normal flow, so nothing overlaps and a short screen scrolls */
 .welcome h1 { font-size: var(--fs-big); margin: 0 0 var(--s12); font-weight: var(--bold); line-height: 1.15; }
 .welcome p { margin: 0; font-size: var(--fs-body); line-height: 1.4; }
-.wLogo { width: var(--s72); height: var(--s72); border-radius: var(--s16); display: block; margin-bottom: var(--s24); }
+.wLogo { width: var(--s72); height: var(--s72); border-radius: var(--r-control); display: block; margin-bottom: var(--s24); }
 .wDemo { margin-top: var(--s32); }
+.welcome .fineprint { margin: var(--s16) 0 0; font-size: var(--fs-small); color: var(--ink); } /* GDA-253: the Home Screen line; the "How?" link ends it */
+.welcome .fineprint .elink { display: inline; width: auto; min-height: 0; margin: calc(-1 * var(--s8)) 0; padding: var(--s8) var(--s4); font-size: inherit; line-height: inherit; } /* the padding keeps the tap area, the equal negative margin keeps the line spacing normal */
 .wWho { display: flex; align-items: center; justify-content: center; gap: var(--s8); margin-bottom: var(--s12); }
 .wWho img { display: block; width: var(--s44); height: var(--s44); }
 .wWho img.wCrest { width: var(--s56); height: var(--s56); }
 .wWho img.wAv { border-radius: var(--r-round); border: var(--s2) solid var(--card); box-sizing: border-box; background: var(--card); }
 .wButtons { flex: none; width: 100%; max-width: var(--s393); margin-top: var(--s24); display: flex; flex-direction: column; gap: var(--s10); }
-.btn.solid { background: var(--brand); border-color: var(--brand); color: var(--card); font-weight: var(--bold); } /* the one solid dark button: Start the tour on the gradient */
+.btn.solid { min-height: var(--main-h); background: var(--brand); border-color: var(--brand); color: var(--card); font-weight: var(--bold); } /* the one solid dark button: Start the tour on the gradient */
 
 /* GDA-158: field rows in the picker. The name is one line (cut in the middle by the code only when it does not fit); the club sits under it. */
 .pickrow.oneline .pn .nm { display: block; overflow: hidden; white-space: nowrap; }
@@ -958,3 +969,25 @@ details.gameSettings[open] #gameSettingsValues > span:first-child { display: non
 .calcCell .step { justify-content: space-between; background: var(--page); border-radius: var(--r-pill); padding: var(--s2); }
 .calcCell .step .val { min-width: 0; flex: 1; }
 .setcard > #calcRow { border-top: var(--bw) solid var(--line); } /* .rowbtn's border: 0 would wipe the divider under Rotation length */
+
+/* GDA-244: the notification dot on the menu button and the "Update ready" words on the About row; both show only while an update waits. */
+.topMenuBtn { position: relative; }
+.notifDot { position: absolute; top: var(--s4); right: var(--s4); width: var(--s10); height: var(--s10); box-sizing: content-box; margin: calc(-1 * var(--s2)); border: var(--s2) solid var(--card); border-radius: var(--r-round); background: var(--tag-off); }
+.mi.aboutItem { display: flex; align-items: center; justify-content: space-between; gap: var(--s12); }
+.upReady { display: inline-flex; align-items: center; gap: var(--s8); font-size: var(--fs-small); color: var(--muted); }
+/* GDA-252: the same dot placed in the About row (inline, no ring, same 10px and colour). */
+.notifDot.inline { position: static; margin: 0; border: 0; box-sizing: border-box; flex: none; }
+/* GDA-244: Data back up rows: label with a one-line explanation under it; Restore sits in its own card, a little lower (destructive pattern). */
+.actRow { flex-wrap: nowrap; gap: var(--s12); padding: var(--s8) var(--s16); } /* GDA-244: title + explanation left, Row button right */
+.actRow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.actRow .hint { margin-top: 0; font-size: var(--fs-small); color: var(--muted); }
+.actRow .btn { flex: none; width: auto; min-width: var(--s64); min-height: var(--s44); padding: 0 var(--s10); }
+.actRow.d .tx > span:first-child { color: var(--danger); }
+.setcard.apart { margin-top: var(--s12); }
+/* GDA-244: About page. */
+.aboutId { display: flex; flex-direction: column; align-items: center; gap: var(--s6); padding-top: var(--s8); }
+.aboutLogo { width: var(--s72); height: var(--s72); border-radius: var(--r-card); }
+.aboutId b { font-size: var(--fs-title); font-weight: var(--bold); }
+#aboutText { margin: 0; line-height: 1.4; }
+.fineprint:empty::before { content: "\00a0"; } /* an empty line still holds its height (GDA-254), so nothing moves when text appears */
+.fineprint { margin: 0 var(--s8); font-size: var(--fs-small); color: var(--muted); text-align: center; }

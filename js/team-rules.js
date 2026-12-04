@@ -3,14 +3,13 @@
 // A team is { id, name, playersPerSide, halfMinutes, formation, ... }.
 // Each player and game carries a teamId saying which team it belongs to.
 
-/** The first team, made once when saved data is upgraded. (Its old `sheet` copy is deleted on the next start, GDA-189.) The id is added by the database. */
-export function firstTeam(sheetSettings) {
+/** The first team, made once when saved data is upgraded. The id is added by the database. */
+export function firstTeam() {
   return {
     name: "My team",
     playersPerSide: 9,
     halfMinutes: 25,
     formation: "3-3-2",
-    sheet: sheetSettings ?? null,
   };
 }
 
@@ -164,7 +163,6 @@ export function newGameFormFor(team) {
   form.formation = defaults.formation;
   form.carryRotationOrder = defaults.carryRotationOrder;
   form.carryBenchTime = defaults.carryBenchTime;
-  form.showSeasonChart = defaults.showSeasonChart; // GDA-177: the new game copies the team's defaults (no row on the form)
   form.showRotationCounts = defaults.showRotationCounts;
   form.startFromLast = defaults.startFromLast; // GDA-231
   form.rotationMinutes = defaults.rotationMinutes;

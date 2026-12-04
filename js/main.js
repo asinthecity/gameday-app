@@ -2,7 +2,8 @@
 // save it, read the saved data back, then draw. So the screen only ever shows
 // what is really stored.
 
-import { DB_VERSION, getMeta, openDatabase, setMeta, readAllStores, replaceAllStores } from "./db.js";
+import { DB_VERSION, getMeta, openDatabase, readAllStores, replaceAllStores } from "./db.js";
+import { seasonKey } from "./season-rules.js";
 import { watchLineUpPresses } from "./drag.js";
 import { sortAfterTap } from "./interchange-rules.js";
 import { NO_SWIPE_START, POPUP_OPEN, swipeOf } from "./swipe-rules.js";
@@ -60,7 +61,8 @@ import { loadSeasonEvents, loadGameEvents, addBye, archiveGame, deleteGame, addG
 import { exportCsv, exportFileName, exportRows, EXPORT_FAILED, NOTHING_TO_EXPORT } from "./export-rules.js";
 import { shareFile } from "./share-file.js";
 import { backupFileName, BACKUP_FAILED, makeBackup, parseBackup, RESTORE_BUSY, RESTORE_FAILED } from "./backup-rules.js";
-import { countOnOpen } from "./count-send.js";
+import { countGameFinished, countOnOpen } from "./count-send.js";
+import { COUNT_ID_KEY, withPhoneId } from "./count-rules.js";
 import { placeCount } from "./formation-rules.js";
 import { calcPrefill, calcStart, calcToSave, stepCalc, withBy, withCalcFormation, withRotationCalc } from "./rotation-calc-rules.js";
 import { askToKeepDataOnce } from "./persistence.js";
@@ -77,7 +79,7 @@ import { loadClubLogos, saveClubLogos } from "./club-logo-store.js";
 import { logoForOpposition, renamedClubLogo, withClubLogo, withoutClubLogo } from "./club-logo-rules.js";
 import { NUMBER_PROBLEM, cleanName, duplicateNameMessage, parseShirtNumber } from "./squad-rules.js";
 import { addPlayer, loadSquad, removePlayer, renamePlayer } from "./squad-store.js";
-import { addTeam, archiveTeam, bringBackTeam, deleteTeam, loadTeams, removeOldSheetSetting, switchTeam, updateTeam } from "./team-store.js";
+import { addTeam, archiveTeam, bringBackTeam, deleteTeam, loadTeams, switchTeam, updateTeam } from "./team-store.js";
 import { rememberFirstTeamId, canSwitchTeams, cleanTeamForm, deleteRefusal, newGameFormFor, teamFormValues, teamValuesToSave } from "./team-rules.js";
 import { applyUpdate, currentUpdateNotice, startUpdates } from "./updates.js";
 import { loadSeen, loadTourOff, restartTour, runFirstOpen, saveSeen, saveTourOff } from "./tour-store.js"; // GDA-212: the App tour
@@ -113,11 +115,13 @@ const state = {
   logos: {}, // teamId -> small logo, kept on this phone only (GDA-126).
   addCameFrom: "home",
   showRemoveWarning: false,
+  pictureAsk: null, // GDA-239: the open photo or logo pop-up: { kind: "photo" | "logo", step: "choose" | "confirm" }, or null
   hereDraft: null, // GDA-43: the Who is here picker's unsaved draft (a Set of player ids), or null when closed.
   restartMenu: false, // GDA-214: the long-press sheet (Restart half / Restart game) is open.
   restartAsk: null, // GDA-214: "half" or "game" while that restart's confirm shows.
-  rotationOpen: false, // The rotation stepper sheet on the ready and game screens.
-  goalOpen: false, // The "Who scored?" dialog (GDA-90).
+  goalsTab: "scorers", // GDA-245: Full Time's goals card tab; always opens on Scorers (not saved)
+  goalOpen: false, // The "Who scored?" page (GDA-90, GDA-248).
+  goalDialogTab: "new", // GDA-248: which tab of Who scored? is showing ("new" or "list"); it opens on "new" every time. Never saved.
   goalFixId: null, // GDA-94: the goal whose change/remove pop-up is open (from the Summary). Never saved.
   goalRemoveAsk: null, // GDA-94: the goal whose "Remove this goal?" confirm is showing. Never saved.
   interchange: null, // GDA-121: { events } read when Interchange history opens. Never saved.
@@ -125,12 +129,11 @@ const state = {
   tallySort: { column: "name", descending: false }, // The bench time table's sort. GDA-223: kept in memory while the app is open (not saved to the phone).
   listTab: "game", // GDA-213: the tab of a game's List view ("game" = Interchange history, "season" = Season positions). Never saved; opens on "game".
   listView: false, // GDA-48: the line-up / game shows the List instead of the Pitch. Never saved; every screen opens on the Pitch.
-  seasonMode: "halves", // GDA-176/109: halves or minutes, one choice shared by the season List and the player profile; remembered on the phone (meta "seasonMode"), halves the first time
-  seasonEvents: {}, // GDA-176: saved events by game, read when the List opens (for minutes)
+  seasonEvents: {}, // GDA-176: saved events by game, read when the List opens (the minutes are worked out from them)
+  chartKey: null, // GDA-250: the season's games (seasonKey) whose events are loaded for the line-up chart; the chart shows only when it matches. Never saved.
   historyTab: "results", // GDA-187: the season tabs ("players" or "results"), on Season history and (GDA-185) on Home. Home and Season history both open on Results. Not remembered.
   historySort: { column: "name", descending: false }, // GDA-187: its player table's sort. Not remembered.
   seasonSort: { column: "name", descending: false }, // GDA-48: the season List's sort. GDA-223: kept in memory while the app is open (not saved to the phone).
-  summaryBack: null, // The game screen the mid-game Summary returns to (GDA-108). Never saved.
   noteFor: null, // The player whose hold sheet is open (GDA-81), or null. Never saved.
   noteDraft: null, // What is typed in the note box, until Done (null = not typed yet). Never saved.
   potdSort: { column: "count", descending: false }, // GDA-174: the Player of the day list's sort; opens fewest first, never saved.
@@ -172,7 +175,6 @@ const state = {
 };
 
 // The current team's squad and games (never another team's).
-const SEASON_MODE_KEY = "seasonMode"; // GDA-109: where the shared Halves / Minutes choice is kept
 const squadNow = () => loadSquad(db, state.currentTeamId, state.firstTeamId);
 const gamesNow = () => loadGames(db, state.currentTeamId, state.firstTeamId);
 
@@ -196,7 +198,6 @@ async function loadEverything() {
   state.clubLogos = loadClubLogos(); // GDA-221
   setLogos(state.logos);
   state.games = await gamesNow();
-  state.seasonMode = (await getMeta(db, SEASON_MODE_KEY)) === "minutes" ? "minutes" : "halves"; // GDA-109
   state.tourSeen = await loadSeen(db); // GDA-212
   state.tourOff = await loadTourOff(db);
   await giveOppositionOwners(db, state.currentTeamId); // R-C8: once; older entries with no owning team get one
@@ -275,14 +276,42 @@ async function saveTeamThenHome(save) {
   }
 }
 
+// GDA-250: the line-up's season chart is worked out from minutes, so it needs the games' events. They are read in the background
+// when a half's screen draws and the season's games have changed; the line-up never waits (no chart until they are in).
+let chartAsked = null;
+function loadChartEvents() {
+  if (state.screen !== "half1" && state.screen !== "half2") {
+    return;
+  }
+  const key = seasonKey(state.games);
+  if (key === chartAsked) {
+    return; // already read (or already tried: a failed read is not retried in a loop)
+  }
+  chartAsked = key;
+  if (key === "") {
+    state.chartKey = key; // no finished games: nothing to read
+    return;
+  }
+  loadSeasonEvents(db)
+    .then((events) => {
+      state.seasonEvents = events;
+      state.chartKey = key;
+      draw();
+    })
+    .catch((error) => console.warn("Could not read the season's events for the chart", error)); // no chart
+}
+
 function draw() {
   state.updateNotice = currentUpdateNotice();
+  loadChartEvents();
   drawScreen(state, actions);
   drawWelcome(state, actions); // GDA-212: the first-open welcome, over whatever screen is under it
   drawTip(state, actions); // GDA-212: at most one tip, only on the Demo team; it changes no data
 }
 
 function goTo(screen) {
+  // GDA-246: drop the focus (and its typing undo memory) so iPhone Shake to Undo never offers "Undo Typing" on the next screen.
+  document.activeElement?.blur();
   state.screen = screen;
   state.listView = false; // GDA-48: a screen always opens on the Pitch
   state.listTab = "game";
@@ -293,18 +322,20 @@ function goTo(screen) {
   }
   state.problem = "";
   state.showRemoveWarning = false;
-  state.rotationOpen = false;
+  state.pictureAsk = null;
   state.restartMenu = false;
   state.restartAsk = null;
   state.hereDraft = null;
   state.undo = null;
   state.goalOpen = false;
+  state.goalsTab = "scorers";
   state.goalFixId = null;
   state.goalRemoveAsk = null;
   state.noteFor = null;
   state.noteDraft = null;
   state.potdOpen = false;
   state.clubSheet = null;
+  state.restoreAsk = false; // GDA-244: the Restore confirm lives on the Data back up page
   if (screen !== "fullTime") {
     state.justSaved = false; // The "Game saved" line goes once I leave Full Time.
   }
@@ -819,18 +850,9 @@ const actions = {
     goTo("squad");
   }),
   backToSquad: tap(() => goTo("squad")),
-  // GDA-187: Season history. Read-only: nothing here is saved. The minutes are worked out from the season's events.
-  openHistory: tap(async () => {
-    try {
-      state.seasonEvents = await loadSeasonEvents(db);
-    } catch (error) {
-      console.warn("Could not read the season's events", error);
-      state.seasonEvents = {}; // halves still show; minutes show dashes
-    }
-    state.historyTab = "results"; // GDA-185: Results first, same as Home
-    state.historySort = { column: "name", descending: false };
-    goTo("history");
-  }),
+  // GDA-244: ☰ > Data back up and ☰ > About (the rows moved off the menu; their actions are unchanged).
+  openDataBackup: tap(() => goTo("backup")),
+  openAbout: tap(() => goTo("about")),
   // GDA-220: ☰ > Clubs, the clubs A-Z, shared by all our teams.
   openClubs: tap(() => {
     state.topMenuOpen = false;
@@ -1048,7 +1070,7 @@ const actions = {
         state.seasonEvents = await loadSeasonEvents(db);
       } catch (error) {
         console.warn("Could not read the season's events", error);
-        state.seasonEvents = {}; // halves still show; minutes show dashes
+        state.seasonEvents = {}; // no events: minutes show dashes
       }
     }
     draw();
@@ -1102,7 +1124,39 @@ const actions = {
   photoPicked: (file) => changePhoto(file),
   saveCrop: tap(() => saveCrop()), // GDA-119
   cancelCrop: tap(() => closeCrop()),
-  removePhoto: tap(() => changePhoto("remove")),
+  // GDA-239: one tap on the picture opens the choice (a photo or logo is already there); Remove asks once more.
+  openPictureAsk: tap((kind) => {
+    document.activeElement?.blur();
+    state.pictureAsk = { kind, step: "choose" };
+    drawPictureAsk();
+  }),
+  // Choose a new picture: the pop-up goes (without a redraw, so the file input stays on the page) and the phone's own picker opens.
+  pictureChoose: tap(() => {
+    const kind = state.pictureAsk?.kind;
+    state.pictureAsk = null;
+    document.getElementById("pictureChoice")?.remove();
+    document.getElementById(kind === "logo" ? "logoFile" : "photoFile")?.click();
+  }),
+  pictureAskRemove: tap(() => {
+    state.pictureAsk = { ...state.pictureAsk, step: "confirm" };
+    ignoreTapsUntil = Date.now() + TAP_PAUSE_MS; // A double tap on Remove must not land on the red confirm button.
+    drawPictureAsk();
+  }),
+  pictureCancel: tap(() => {
+    const kind = state.pictureAsk?.kind;
+    state.pictureAsk = null;
+    drawPictureAsk(kind);
+  }),
+  pictureConfirmRemove: tap(() => {
+    const kind = state.pictureAsk?.kind;
+    state.pictureAsk = null;
+    if (kind === "logo") {
+      state.teamForm.logo = null; // removed when Save is tapped, like any logo change
+      drawKeepingTypedTeamName();
+    } else {
+      changePhoto("remove");
+    }
+  }),
   confirmRemove: tap(() => saveThenShowSquad(() => removePlayer(db, state.editId))),
   openCreateGame: tap(() => {
     // GDA-22: the game takes the team's half length. GDA-167: and starts from the team's default settings
@@ -1172,10 +1226,6 @@ const actions = {
       goTo(to);
     }
   }),
-  openRotation: tap(() => {
-    state.rotationOpen = true;
-    draw();
-  }),
   // GDA-106: a new minutes or seconds choice is saved at once (NFR-2). The clock and timers keep running underneath.
   setRotation: (minutes, extraSeconds) => {
     const id = state.gameId;
@@ -1206,13 +1256,13 @@ const actions = {
     draw();
     changeGame(db, game.id, (g) => withCarryOver(g, which, !carryValue(game, which))).catch((error) => console.warn("Could not save the choice", error));
   },
-  // GDA-177: a per-game display switch, saved at once; never touches the team default.
+  // GDA-177 / GDA-251: the per-game "Rotation counts" switch, saved at once; never touches the team default.
   setDisplayChoice: (which) => {
     const game = openGame();
     if (!game) {
       return;
     }
-    const value = !(which === "showSeasonChart" ? showsSeasonChart(game, currentTeam()) : showsRotationCounts(game, currentTeam()));
+    const value = !showsRotationCounts(game, currentTeam());
     state.games = state.games.map((g) => (g.id === game.id ? withDisplayChoice(g, which, value) : g));
     draw();
     changeGame(db, game.id, (g) => withDisplayChoice(g, which, value)).catch((error) => console.warn("Could not save the choice", error));
@@ -1282,11 +1332,6 @@ const actions = {
       await saveThenGoTo(() => undoKickOff(db, state.gameId, half), half === 2 ? "half2" : "half1");
     }
   }),
-  closeRotation: tap(() => {
-    state.rotationOpen = false;
-    state.hereDraft = null;
-    draw();
-  }),
   // GDA-43 picker: the draft is the set of players ticked as here. Nothing is saved until Done.
   openHere: tap(() => {
     const game = openGame();
@@ -1339,10 +1384,15 @@ const actions = {
   openGoalDialog: tap(() => {
     if (canAddGoal(openGame())) {
       state.goalOpen = true;
+      state.goalDialogTab = "new";
       draw();
     }
   }),
   chooseScorer: tap((playerId) => saveGoal(US, playerId)),
+  setGoalDialogTab: tap((tab) => {
+    state.goalDialogTab = tab === "list" ? "list" : "new";
+    draw();
+  }),
   closeGoalDialog: tap(() => {
     state.goalOpen = false;
     draw();
@@ -1389,12 +1439,6 @@ const actions = {
     const goalId = state.goalRemoveAsk;
     saveGoalFix((game) => goalRemoved(game, goalId));
   }),
-  // GDA-108: the Summary opens from "Who scored?" (which closes); Back returns to the game. Nothing is paused or saved.
-  openSummary: tap(() => {
-    state.summaryBack = state.screen;
-    goTo("summary");
-  }),
-  closeSummary: tap(() => goTo(state.summaryBack ?? "half1")),
   // GDA-121: Interchange history. Reads the saved swaps once when it opens; nothing is saved. Back returns to the screen it came from.
   openInterchange: tap(async () => {
     const id = state.viewId ?? state.gameId;
@@ -1444,16 +1488,11 @@ const actions = {
         state.seasonEvents = await loadSeasonEvents(db);
       } catch (error) {
         console.warn("Could not read the season's events", error);
-        state.seasonEvents = {}; // halves still show; minutes show dashes
+        state.seasonEvents = {}; // no events: minutes show dashes
       }
     }
     draw();
   }),
-  setSeasonMode: (mode) => {
-    state.seasonMode = mode === "minutes" ? "minutes" : "halves";
-    setMeta(db, SEASON_MODE_KEY, state.seasonMode).catch((error) => console.warn("Could not remember Halves / Minutes", error)); // a failed save only means it forgets next time
-    draw();
-  },
   sortSeason: tap((column) => {
     state.seasonSort = sortAfterTap(state.seasonSort, column);
     draw();
@@ -1462,12 +1501,17 @@ const actions = {
     state.potdSort = sortAfterTap(state.potdSort, column);
     draw();
   }),
-  // GDA-155: the "Edit goals" link on a finished game's Full Time page opens the same Who scored? pop-up.
-  openEditGoals: tap(() => {
-    if (canCorrectFinished(openGame())) {
+  // GDA-245: "Add goal" on Full Time's Goal list (before or after saving) opens Who scored? (no Undo last goal there).
+  openAddGoal: tap(() => {
+    if (canAddGoal(openGame()) || canCorrectFinished(openGame())) {
       state.goalOpen = true;
+      state.goalDialogTab = "new";
       draw();
     }
+  }),
+  setGoalsTab: tap((tab) => {
+    state.goalsTab = tab === "list" ? "list" : "scorers";
+    draw();
   }),
   sortTally: tap((column) => {
     state.tallySort = sortAfterTap(state.tallySort, column);
@@ -1537,14 +1581,22 @@ const actions = {
   fullTime: tap(async () => {
     state.fullTimeAsk = false;
     const gameId = state.gameId;
+    const gameBefore = state.games.find((game) => game.id === gameId);
+    const wasFinished = gameBefore?.state === FINISHED;
+    let saved = false;
     // GDA-186: on success stay on Full Time, now showing the finished game as when opened from Home, plus the "Game saved" line.
     await saveThenGoTo(async () => {
       await fullTime(db, gameId);
+      saved = true;
       await refreshRememberedLists(); // the team and field just added are on New game's lists without a reload
     }, "fullTime", FULL_TIME_PROBLEM, () => {
       state.viewId = gameId;
       state.justSaved = true;
     });
+    // GDA-256: only after the save worked, and outside it, so counting can never fail or slow the save. Does nothing without a site code.
+    if (saved) {
+      countGameFinished(db, self.GAMEDAY_CONFIG, gameBefore, currentTeam(), wasFinished);
+    }
   }),
   // ---- Export to spreadsheet (GDA-189) ----
   // One CSV of every team's finished games. Read-only: nothing stored changes.
@@ -1872,7 +1924,7 @@ const lineUpRules = {
       state.seasonEvents = await loadSeasonEvents(db); // the minutes are worked out from these
     } catch (error) {
       console.warn("Could not read the season's events", error);
-      state.seasonEvents = {}; // halves still show; minutes show dashes
+      state.seasonEvents = {}; // no events: minutes show dashes
     }
     state.noteFor = spot.playerId;
     state.noteDraft = null;
@@ -1920,6 +1972,15 @@ function openAdd(cameFrom) {
   goTo("add");
   // Inside the tap itself, because iPhones open the keyboard only during a tap.
   document.getElementById("nm").focus();
+}
+
+/** Redraws the screen the photo or logo pop-up belongs to, keeping what was typed. */
+function drawPictureAsk(kind = state.pictureAsk?.kind) {
+  if (kind === "logo") {
+    drawKeepingTypedTeamName();
+  } else {
+    drawKeepingTypedName();
+  }
 }
 
 function showWarning(show) {
@@ -1993,7 +2054,9 @@ async function restoreFrom(file) {
       return;
     }
     // GDA-212: a restored phone shows exactly what the backup holds, plus the "tour shown" flag, so it never gets a Demo team or tips.
-    await replaceAllStores(db, { ...parsed.stores, meta: metaWithFlag(parsed.stores.meta) });
+    // GDA-256: the phone keeps its own anonymous count number across a restore (a number in the file was already dropped).
+    const ownPhoneId = await getMeta(db, COUNT_ID_KEY);
+    await replaceAllStores(db, { ...parsed.stores, meta: withPhoneId(metaWithFlag(parsed.stores.meta), ownPhoneId) });
     await loadEverything();
     state.welcomeOpen = false; // a restored phone never shows the welcome
     goTo("home");
@@ -2004,9 +2067,9 @@ async function restoreFrom(file) {
   }
 }
 
-/** A new version may be noticed at any moment. Only Home shows it, so only Home redraws. */
+/** A new version may be noticed at any moment. Home shows the dot and About shows the card (GDA-244), so those two redraw. */
 function onUpdateNews() {
-  if (state.screen === "home") {
+  if (state.screen === "home" || state.screen === "about") {
     draw();
   }
 }
@@ -2030,12 +2093,6 @@ async function start() {
   document.documentElement.dataset.version = self.GAMEDAY_VERSION;
   try {
     db = await openDatabase(self.GAMEDAY_CONFIG.storageName);
-    // GDA-189: delete any Sheet address and secret left from before. A failure must not stop the app.
-    try {
-      await removeOldSheetSetting(db);
-    } catch (error) {
-      console.warn("Could not remove the old Sheet setting", error);
-    }
     // GDA-212: on a brand-new install, make the Demo team; any other phone just gets the flag. Never stops the app.
     const firstOpen = await runFirstOpen(db);
     await loadEverything();

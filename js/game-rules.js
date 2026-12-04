@@ -9,10 +9,10 @@ import { calcToSave } from "./rotation-calc-rules.js";
 
 // Fixed for now (J1-S5 is on the Later list). Stored on each game, so changing
 // them later leaves old games correct.
-export const FORMATION = "3-3-2";
-export const HALF_MINUTES = 25;
+const FORMATION = "3-3-2";
+const HALF_MINUTES = 25;
 // Line-up places in 3-3-2: 0 goal, 1-3 defence, 4-6 midfield, 7-8 forwards, each left to right.
-export const POSITION_COUNT = 9;
+const POSITION_COUNT = 9;
 
 // A game's `state`. NOT_STARTED covers "Ready for kick-off" too: nothing is saved
 // until START 1ST HALF. GDA-36 adds half time and ends a game with FINISHED.
@@ -20,8 +20,8 @@ export const NOT_STARTED = "not started";
 export const FIRST_HALF = "first half";
 export const SECOND_HALF = "second half";
 export const FINISHED = "finished";
-export const NOT_PLANNED = "not planned";
-export const PLANNED = "planned";
+const NOT_PLANNED = "not planned";
+const PLANNED = "planned";
 
 // Where a player can be, besides a place number.
 export const BENCH = "bench";
@@ -29,9 +29,9 @@ export const ABSENT = "absent";
 
 // Kinds of event in the event log. See positionChangeEvent.
 export const POSITION_CHANGE = "position-change";
-export const HALF_START = "half-start";
-export const HALF_END = "half-end";
-export const HALF_END_CANCELLED = "half-end-cancelled";
+const HALF_START = "half-start";
+const HALF_END = "half-end";
+const HALF_END_CANCELLED = "half-end-cancelled";
 export const SWAP = "swap";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -48,7 +48,7 @@ export function isBlank(text) {
 
 /** What the New game screen holds before anything is typed. `marked` lists fields showing Needed. */
 export function blankGameForm() {
-  return { date: "", kickOff: "", opposition: "", venueTag: "", venue: "", rotationMinutes: ROTATION_MINUTES, rotationExtraSeconds: 0, carryRotationOrder: true, carryBenchTime: true, showSeasonChart: true, showRotationCounts: true, startFromLast: false, marked: {} };
+  return { date: "", kickOff: "", opposition: "", venueTag: "", venue: "", rotationMinutes: ROTATION_MINUTES, rotationExtraSeconds: 0, carryRotationOrder: true, carryBenchTime: true, showRotationCounts: true, startFromLast: false, marked: {} };
 }
 
 /**
@@ -86,6 +86,29 @@ export function canCreateGame(form) {
     return !isBlank(form.date);
   }
   return [form.date, form.kickOff, form.opposition].every((detail) => !isBlank(detail)) && VENUE_TAGS.includes(form.venueTag);
+}
+
+/**
+ * GDA-254: the first thing still missing before Create game can be tapped, in screen order, as one short line.
+ * "" when nothing is missing. Follows canCreateGame exactly (a bye needs only the date), so the line and the button always agree.
+ */
+export function missingForCreate(form) {
+  if (canCreateGame(form)) {
+    return "";
+  }
+  if (isBlank(form.date)) {
+    return "Pick the date";
+  }
+  if (isByeName(form.opposition)) {
+    return ""; // unreachable (a bye with a date can be created); kept so a bye never names hidden rows
+  }
+  if (isBlank(form.kickOff)) {
+    return "Add the kick-off time";
+  }
+  if (isBlank(form.opposition)) {
+    return "Add the opposition";
+  }
+  return "Pick Home or Away";
 }
 
 /** What the Home card shows where the venue used to be: "Away \u00b7 Field 3", "Away", or an older game's venue text. */
@@ -164,7 +187,6 @@ export function newGame(form, id, createdOrder, squad, team = null, lastGame = n
     ...(form.rotationCalc ? { rotationCalc: calcToSave(form.rotationCalc) } : {}), // GDA-159: the Rotation calculator's numbers, only if they were changed on New game
     carryRotationOrder: form.carryRotationOrder !== false, // GDA-86: default ON (today's behaviour)
     carryBenchTime: form.carryBenchTime !== false, // GDA-105: a new game starts ON (games already saved keep their own value)
-    showSeasonChart: form.showSeasonChart !== false, // GDA-177: copied from the team default when the form is made; this game keeps its own choice
     showRotationCounts: form.showRotationCounts !== false, // GDA-177: same
     absent: [],
     lineups: { firstHalf: emptyLineUp(placeCount(formation)), secondHalf: emptyLineUp(placeCount(formation)) },
@@ -257,7 +279,7 @@ export function startLineupOf(game) {
  * twice. Anyone on the bench who is not in it (a new player, or a game saved before
  * GDA-61) follows in squad order. So nobody is lost or doubled, whatever was saved.
  */
-export function benchIds(game, squad) {
+function benchIds(game, squad) {
   const positions = activePositions(game);
   const onBench = (id) => squad.some((player) => player.id === id) && !positions.includes(id) && !game.absent.includes(id);
   const ids = [];
@@ -592,6 +614,14 @@ export function anyInProgress(games) {
 }
 
 /**
+ * Whole seconds as m:ss ("0:00", "0:59", "25:00"); minutes keep counting past 60 ("75:00").
+ * The one place the clock text is written: the game clock, bench timers, swap pill and rotation calculator use it.
+ */
+export function formatMinSec(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
  * The clock text, "12:34", worked out from the saved real start time and the real
  * time now (both in milliseconds), never from counting ticks. A phone clock set
  * back cannot make it negative. GDA-147: it keeps counting in plain m:ss past the half
@@ -600,8 +630,7 @@ export function anyInProgress(games) {
 export function clockText(startedAt, now, halfMinutes = HALF_MINUTES) {
   const elapsed = Math.floor((now - startedAt) / 1000);
   const seconds = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
-  const text = (total) => `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-  return text(seconds);
+  return formatMinSec(seconds);
 }
 
 /**
@@ -711,19 +740,20 @@ export function withCarryOver(game, which, value) {
 }
 
 /**
- * GDA-177: the two "what is drawn" switches. A game keeps its own choice; a game saved before this story has none and
- * follows the team's default; a team with no saved default counts as ON. Only what is drawn changes, never what is counted.
+ * GDA-177 / GDA-251: the season chart on the line-up follows the TEAM's setting only (missing counts as ON). A value an
+ * older game stored for itself is left in the data and ignored. The rotation counts switch is still per game.
+ * Only what is drawn changes, never what is counted.
  */
 export function showsSeasonChart(game, team) {
-  return (game.showSeasonChart ?? team?.showSeasonChart) !== false;
+  return team?.showSeasonChart !== false;
 }
 export function showsRotationCounts(game, team) {
   return (game.showRotationCounts ?? team?.showRotationCounts) !== false;
 }
 
-/** Copies a game with one of the two display choices set (`which` is "showSeasonChart" or "showRotationCounts"). */
+/** Copies a game with its display choice set (GDA-251: only "showRotationCounts" is per game now). */
 export function withDisplayChoice(game, which, value) {
-  if (which !== "showSeasonChart" && which !== "showRotationCounts") {
+  if (which !== "showRotationCounts") {
     return game;
   }
   return { ...game, [which]: Boolean(value) };
@@ -750,7 +780,7 @@ export function benchSeconds(game, playerId, now) {
 
 /** "2:05". Past the rotation length it just keeps counting, e.g. "7:10". */
 export function benchTimerText(seconds) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return formatMinSec(seconds);
 }
 
 /** How full the ring is, 0 to 1: half full at half the rotation, full at the rotation length. */
@@ -765,10 +795,10 @@ export function isBenchLate(seconds, rotationSeconds = ROTATION_MINUTES * 60) {
 
 /** A finished stint within this many seconds of the rotation length counts as a full rotation (GDA-84). */
 /** A keeper spell counts as a full turn within this much of the rotation length (GDA-84, GDA-114). */
-export const FROZEN_RING_TOLERANCE_SECONDS = 60;
+const FROZEN_RING_TOLERANCE_SECONDS = 60;
 
 /** The swap warning starts this many seconds before a bench player is due (fixed in the MVP). */
-export const WARN_SECONDS = 30;
+const WARN_SECONDS = 30;
 
 /**
  * GDA-152: the wait the swap pill counts from. The rule: from the LATER of the half's start and the player's own bench start.
@@ -794,6 +824,10 @@ export function swapMessage(game, squad, now) {
     return null;
   }
   const limit = rotationSecondsOf(game);
+  // GDA-242: nobody on the bench means nobody to swap: no countdown at all.
+  if (benchIds(game, squad).length === 0) {
+    return { phase: "none" };
+  }
   // The bench player who has waited longest sets the time of the next swap.
   const longest = Math.max(0, ...benchIds(game, squad).map((id) => pillWaitSeconds(game, id, now)));
   if (longest >= limit) {
@@ -1029,7 +1063,7 @@ export function endedAtOf(game) {
 }
 
 /** True once End Half has been tapped for the current half and not taken back. */
-export function isHalfEnded(game) {
+function isHalfEnded(game) {
   return typeof endedAtOf(game) === "number";
 }
 
@@ -1058,7 +1092,7 @@ export function screenForOpening(game) {
 // never stored, so a screen can never disagree with the game.
 export const NOT_STARTED_PHASE = "notStarted";
 export const IN_PROGRESS_PHASE = "inProgress";
-export const ENDED_PHASE = "ended";
+const ENDED_PHASE = "ended";
 
 /** Where half 1 or 2 is: "notStarted", "inProgress" or "ended". A finished game has both halves ended. */
 export function phaseOf(game, half) {
@@ -1625,11 +1659,6 @@ export function scoreOf(game) {
   return { us: goals.filter((goal) => goal.side === US).length, them: goals.filter((goal) => goal.side === THEM).length };
 }
 
-/** "2-1" style text for the score. */
-export function scoreText(score) {
-  return `${score.us}-${score.them}`;
-}
-
 /**
  * Goals can be added while a half is running and at Half Time (they count in the first half).
  * Not before kick-off, and not once the game is finished. (After the second half's End Half the
@@ -1859,6 +1888,46 @@ export function summaryOf(game, players, nameLookup) {
     .map(([id, text]) => ({ name: nameOf(Number(id)) ?? nameOf(id) ?? "Player", text }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return { score: scoreOf(game), goals, notes, potd: potdOf(game) === null ? null : nameOf(potdOf(game)) };
+}
+
+/**
+ * GDA-245: the Scorers tab on Full Time, from the game's goals. One line per scorer, ordered by each scorer's first goal in the
+ * Goal list's order (goals with no half count as after every timed goal, in the order added). "Own goal" is one line, placed by
+ * its first goal. "Opposition" is always the last line. Each line: { key, who, side, count, times }, where times is a list of
+ * { half: "1st" | "2nd", minutes: ["5'", "12'"] } (a half with no timed goals is left out; a goal with no time adds to count only).
+ */
+export function scorersOf(game, nameLookup) {
+  const nameOf = nameLookup ?? (() => null);
+  const goals = goalsOf(game);
+  // Timed goals keep their list order; untimed ones (half null) go after them, in the order added.
+  const ordered = [...goals.filter((g) => g.half !== null), ...goals.filter((g) => g.half === null)];
+  const lines = [];
+  const byKey = new Map();
+  for (const goal of ordered) {
+    const them = goal.side === THEM;
+    const key = them ? "them" : goal.scorerId === null ? "own" : `p${goal.scorerId}`;
+    if (!byKey.has(key)) {
+      const who = them ? "Opposition" : goal.scorerId === null ? "Own goal" : nameOf(goal.scorerId) ?? "Goal for us";
+      byKey.set(key, { key, who, side: them ? THEM : US, count: 0, times: [] });
+      lines.push(byKey.get(key));
+    }
+    const line = byKey.get(key);
+    line.count += 1;
+    if (goal.half !== null && typeof goal.minute === "number") {
+      const half = goal.half === "secondHalf" ? "2nd" : "1st";
+      let group = line.times.find((t) => t.half === half);
+      if (!group) {
+        group = { half, minutes: [] };
+        line.times.push(group);
+      }
+      group.minutes.push(`${goal.minute}'`);
+    }
+  }
+  for (const line of lines) {
+    line.times.sort((a, b) => (a.half < b.half ? -1 : 1)); // 1st before 2nd, whatever order the goals came in
+  }
+  // Opposition last, mirroring the Goal list's right-hand rows.
+  return [...lines.filter((l) => l.side !== THEM), ...lines.filter((l) => l.side === THEM)];
 }
 
 // ---- Delete and Archive (moved here from the removed Sheet rules, GDA-189) ----

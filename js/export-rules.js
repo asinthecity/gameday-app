@@ -7,7 +7,6 @@ import { teamIdOf } from "./team-rules.js";
 
 export const NOTHING_TO_EXPORT = "Nothing to export yet. Finish a game first.";
 export const EXPORT_FAILED = "Could not make the export. Please try again.";
-export const EXPORT_HINT = "Open the file in Google Sheets via Drive, or use File > Import.";
 
 /** The column headings, in the order of the rows. */
 export const EXPORT_HEADINGS = ["Team", "Game ID", "Date", "Opposition", "Us", "Them", "Player", "Number", "1st half", "2nd half", "Goals", "Bench order", "Home/Away", "Field", "Coach's note", "Player of the day"];
@@ -55,18 +54,4 @@ export function exportCsv(rows) {
 export function exportFileName(now = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   return `gameday-export-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.csv`;
-}
-
-// ---- Clean-up of the old Sheet connection (GDA-189) ----
-
-/** The meta key the old app-wide Sheet setting was stored under. Only the start-up clean-up reads it. */
-export const OLD_SHEET_KEY = "sheetSettings";
-
-/** The team without the old Sheet copy (`sheet`). Gives the same team object if there was none, so nothing needs saving. */
-export function teamWithoutSheet(team) {
-  if (!Object.hasOwn(team, "sheet")) {
-    return team;
-  }
-  const { sheet, ...rest } = team;
-  return rest;
 }

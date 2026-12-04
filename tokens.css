@@ -18,7 +18,6 @@
   --back-fill: rgba(255, 255, 255, .5);     /* round back, forward and menu buttons on the header band (GDA-131) */
   --back-fill-off: rgba(255, 255, 255, .25); /* a forward arrow that cannot be used */
   --grad-alert: linear-gradient(90deg, #7BEFF5 0%, #B6A6FF 100%); /* swap pill when due, --ink text on it 8:1 or better */
-  --ring-floor: .30;           /* a bench ring is never paler than this share of --tag-off over white (GDA-160) */
   --tag-off: #FF2882;          /* OFF tag, --ink text 4.8:1 */
   --tag-on: #04F5FF;           /* ON tag, --ink text 12.6:1 */
   --late: #FFC2DA;             /* late swap pill, light pink (Ben chose A, GDA-137): --ink text on it 11.4:1 */
@@ -68,6 +67,7 @@
   --tap: 44px;
   --sheet-top-gap: var(--s32); /* GDA-109: gap above the profile and Player of the day sheets */
   --bw: 1px;                   /* the one border width, whole pixels */
+  --main-h: var(--s56);        /* GDA-237: the one height of every Main button (btn pri), on every screen */
   --bw-signal: 2px;            /* selected, error and focus signals (never the only signal: a tick, fill or words go with it) */
 
   /* Player circles (GDA-118): the picture's width. A bench circle's ring box is 8px wider (2px border/halo, 2px ring each side).
@@ -87,6 +87,9 @@
   --circle-pitch-tight: 52px;  /* on the pitch, 5 rows or more */
   --circle-large: 80px;        /* on the pitch, 3 rows or fewer (GDA-162) */
   --circle-bench: 46px;        /* live bench, up to 6 subs */
+  --circle-bench-wrap: 44px;   /* bench of 8 to 14 in two rows (GDA-255): the normal circle, 7 across (ring box 52px) */
+  --bench-two-min-height-game: 704px;    /* GDA-255: shortest screen on which the game's two-row bench still leaves the pitch 348px (screens.js reads it; measured: pitch = screen height minus 356px (game) or 404px (line-up)) */
+  --bench-two-min-height-lineup: 752px;  /* the same for the line-up screens */
   --circle-bench-many: 36px;   /* live bench, 7 or more subs (they share one row): picture 36px, ring box 44px (GDA-133) */
 
   /* Type (GDA-211, 12-fpl-style 9a): 12 captions, 16 everything incl. all button words, 20 bold titles, 32 bold figures, 40 bold clock, 72 bold Full Time score; 28 pitch initials. Two weights. */
@@ -94,6 +97,7 @@
   --fs-pill-word: 10px;       /* the small word on the round swap button, kept small so the time can be big (GDA-211 criterion 7) */
   --fs-pill-time: 17px;       /* the time on the round swap button: the one exception to the scale (GDA-211 criterion 7). 17px is the largest that keeps "+10:00" inside the 64px circle (18px pokes out) */
   --fs-body: 16px;
+  --fs-times: 14px;           /* GDA-245: the goal times under a scorer's name on Full Time (muted, regular) */
   --fs-title: 20px;
   --fs-initial-large: 28px;   /* initials on the 80px pitch circles (GDA-162) */
   --fs-big: 32px;

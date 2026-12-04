@@ -16,7 +16,7 @@ export function resultLetter(us, them) {
 }
 
 /** The games that count: the same ones seasonTotals counts. */
-export function countedGames(games) {
+function countedGames(games) {
   return games.filter(countsInSeason);
 }
 
@@ -83,19 +83,17 @@ function levelOfShare(share) {
   return share <= 0 ? 0 : share * 3 <= 1 + 1e-9 ? 1 : share * 3 <= 2 + 1e-9 ? 2 : 3;
 }
 
-export const HISTORY_COLUMNS = ["name", "played", "goals", "potd"];
-
 /**
  * The player table rows, sorted. `totals` is seasonTotals(...).players. Ties and the first view are A to Z by name; zero is a
- * number like any other. `levels` is null (a dash) when the player has no halves (or no minutes, in Minutes).
+ * number like any other. `levels` is null (a dash) when the player has no minutes.
  * @returns {{ id, name, played, goals, potd, levels: null | { Goal, Defence, Midfield, Attack } }[]}
  */
-export function historyRows(players, totals, playedBy, sort, mode = "halves") {
+export function historyRows(players, totals, playedBy, sort) {
   const rows = players.map((p) => {
     const season = totals.get(p.id);
     let levels = null;
-    if (mode === "minutes" ? season?.minutesTotal > 0 : season?.halvesPlayed > 0) {
-      levels = Object.fromEntries(AREAS.map((a) => [a, mode === "minutes" ? levelOfShare(season.minutesShare[a]) : season.level[a]]));
+    if (season?.minutesTotal > 0) {
+      levels = Object.fromEntries(AREAS.map((a) => [a, levelOfShare(season.minutesShare[a])]));
     }
     return { id: p.id, name: p.name, played: playedBy.get(p.id) ?? 0, goals: season?.goals ?? 0, potd: season?.potdCount ?? 0, levels };
   });
