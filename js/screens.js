@@ -11,7 +11,7 @@ import { isInstalled } from "./persistence.js";
 import { COUNT_NOTE, siteCode } from "./count-rules.js";
 import { TALLY_COLUMNS, interchangeRows, sortTally, tallyRows } from "./interchange-rules.js";
 import { LIST_COLUMNS, LIST_CAPTION, listRows } from "./season-list-rules.js";
-import { AREAS, seasonKey, seasonTotals, potdListRows } from "./season-rules.js";
+import { AREAS, levelOf, seasonKey, seasonTotals, potdListRows } from "./season-rules.js";
 import { gamesPlayed, goalDifferenceText, historyRows, resultRows, teamRecord } from "./history-rules.js";
 import { checkFormation, formatFormationDigits, formationOf, pitchRows } from "./formation-rules.js";
 import { canSaveName, initialsFor, parseSquadBox, shirtNumberOf, squadBoxButtonLabel } from "./squad-rules.js";
@@ -44,6 +44,8 @@ const ICONS = {
   // Undo arrow (GDA-125): the swap pill after a swap.
   undo: ["M9 14L4 9l5-5", "M4 9h10a6 6 0 0 1 0 12h-3"],
   // Goalkeeper glove (GDA-85): three fingers, a thumb and a cuff.
+  // Star (GDA-262): Player of the day on the profile, drawn like the ball (stroke only).
+  star: ["F M12 3.5L14.6 9L20.5 9.7L16.1 13.8L17.3 19.7L12 16.7L6.7 19.7L7.9 13.8L3.5 9.7L9.4 9Z"], // GDA-263: solid, the one Player of the day star everywhere
   // Football (GDA-108): a circle with a centre patch and seam lines.
   // A path starting with "F " is filled (the solid centre patch makes it read as a ball, not a wheel, at text size).
   ball: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "F M12 7.8L16 10.7L14.47 15.4H9.53L8 10.7Z", "M12 7.8V3", "M16 10.7L20.56 9.22", "M14.47 15.4L17.29 19.28", "M9.53 15.4L6.71 19.28", "M8 10.7L3.44 9.22"],
@@ -63,6 +65,11 @@ function icon(name) {
   const paths = ICONS[name].map((d) => (d.startsWith("F ") ? `<path d="${d.slice(2)}" fill="currentColor"/>` : `<path d="${d}"/>`)).join("");
   holder.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
   return holder.firstChild;
+}
+
+/** GDA-263: the one Player of the day star, solid, in the pink tag colour (style.css .pstar). Hidden from screen readers; the label beside it, or the aria-label of what holds it, gives the name. */
+function podStar() {
+  return h("span", { class: "pstar", "aria-hidden": "true" }, icon("star"));
 }
 
 /** Makes one element. Props starting "on" are tap or typing handlers. */
@@ -2610,9 +2617,9 @@ function summaryBody(state, game, actions, { canChoose, canAdd = false }) {
   const summary = summaryOf(game, state.players);
   const potdPlayer = potdOf(game) === null ? null : state.players.find((p) => p.id === potdOf(game)) ?? null;
   const potdRow = canChoose
-    ? h("button", { class: "setrow rowbtn card", id: "potdRow", onclick: actions.openPotdPicker }, h("span", {}, "Player of the day"), h("span", { class: "ro", id: "potdValue" }, potdPlayer ? h("span", { class: "mini" }, avatar(potdPlayer)) : null, summary.potd ? h("b", {}, summary.potd) : "Choose", " \u203a"))
+    ? h("button", { class: "setrow rowbtn card", id: "potdRow", onclick: actions.openPotdPicker }, h("span", { class: "podlabel" }, podStar(), "Player of the day"), h("span", { class: "ro", id: "potdValue" }, potdPlayer ? h("span", { class: "mini" }, avatar(potdPlayer)) : null, summary.potd ? h("b", {}, summary.potd) : "Choose", " \u203a"))
     : summary.potd
-      ? h("div", { class: "setrow card", id: "potdRow" }, h("span", {}, "Player of the day"), h("span", { class: "ro", id: "potdValue" }, potdPlayer ? h("span", { class: "mini" }, avatar(potdPlayer)) : null, h("b", {}, summary.potd)))
+      ? h("div", { class: "setrow card", id: "potdRow" }, h("span", { class: "podlabel" }, podStar(), "Player of the day"), h("span", { class: "ro", id: "potdValue" }, potdPlayer ? h("span", { class: "mini" }, avatar(potdPlayer)) : null, h("b", {}, summary.potd)))
       : null;
   return [
     scorePanel(ourName, teamLogoOf(state, team), game.opposition, summary.score),
@@ -2945,7 +2952,7 @@ function potdPicker(state, game, actions) {
       avatar(player),
       h("span", { class: "pn" }, player.name),
       h("span", { class: "pc" }, String(count)),
-      h("span", { class: "pt tickMark" }, player.id === picked ? "\u2713" : "")
+      h("span", { class: "ps" }, player.id === picked ? podStar() : null) // the pick is marked by the star (GDA-263, was a tick)
     )
   );
   const onScrim = (event) => {
@@ -2959,7 +2966,7 @@ function potdPicker(state, game, actions) {
     h(
       "div",
       { class: "sheet profile potd" },
-      h("div", { class: "phd" }, h("h2", {}, "Player of the day"), h("button", { class: "pkx", id: "potdClose", "aria-label": "Close", onclick: actions.closePotdPicker }, "\u00d7")),
+      h("div", { class: "phd" }, h("h2", { class: "podlabel" }, podStar(), "Player of the day"), h("button", { class: "pkx", id: "potdClose", "aria-label": "Close", onclick: actions.closePotdPicker }, "\u00d7")),
       potdHeadings(state, actions),
       h("div", { class: "psb potdlist", id: "potdList" }, ...rows)
     )
@@ -2969,19 +2976,28 @@ function potdPicker(state, game, actions) {
 /** GDA-109: "Goal" is stored in games and the export; on screen the position is called Keeper (S8). */
 const AREA_LABELS = { Goal: "Keeper", Defence: "Defence", Midfield: "Midfield", Attack: "Attack", Bench: "Bench", Absent: "Absent" };
 
-/** One game line on the profile: "Keeper 20 min \u00b7 Bench 20 min" (whole minutes, none left out of order). */
-function profileGameText(line) {
-  const parts = [...AREAS, "Bench"].map((area) => [area, Math.round(line.minutes[area])]).filter(([, minutes]) => minutes > 0);
-  return parts.length === 0 ? "\u2013" : parts.map(([area, minutes]) => `${AREA_LABELS[area]} ${minutes} min`).join(" \u00b7 ");
+/** GDA-262: the profile's games table columns: heading and the minutes key. */
+const GAME_COLUMNS = [["Kpr", "Goal"], ["Def", "Defence"], ["Mid", "Midfield"], ["Att", "Attack"], ["Bench", "Bench"]];
+
+/** One row of the profile's games table: opponent over date (+ goals, star), then five minute cells (same look as the list view's table). */
+function profileGameRow(line) {
+  const goals = line.goals > 0 ? h("span", { class: "gic" }, icon("ball"), String(line.goals)) : null;
+  const star = line.potd ? h("span", { class: "gic", role: "img", "aria-label": "Player of the day" }, podStar()) : null;
+  const cell = ([, key]) => {
+    const minutes = line.minutes ? Math.round(line.minutes[key]) : 0; // no timings: dashes
+    const level = line.minutes ? levelOf(line.minutes[key], line.length) : 0;
+    return h("td", {}, minutes === 0 ? h("div", { class: "pc" }, h("span", { class: "pp" }, "\u2013")) : h("div", { class: "pc" }, h("span", { class: "lv", "aria-hidden": "true" }, h("i", { class: `l${level}` })), h("span", { class: "pp" }, String(minutes))));
+  };
+  return h("tr", { class: "pgame" }, h("td", { class: "g" }, h("div", { class: "o" }, line.opposition), h("div", { class: "d" }, h("span", {}, formatShortDate(line.date)), goals, star)), ...GAME_COLUMNS.map(cell));
 }
 
 /**
  * The season part of the profile (GDA-109, final layout GDA-174): SEASON heading, the column chart
- * (four positions, Goals as a 5th element), ONE "Player of the day" line FIRST (under the note box in a game, under the name before kick-off; the switch is passed in only during a game), then the last 3 games. Only shows numbers (S3, S4).
+ * (four positions, Goals as a 5th element), ONE "Player of the day" line FIRST (under the note box in a game, under the name before kick-off; the switch is passed in only during a game), then every game as a table (GDA-262). Only shows numbers (S3, S4).
  */
 function profileSeason(state, player, actions, potdSwitch) {
   const season = seasonTotals({ games: state.games, players: state.players, eventsByGame: state.seasonEvents ?? {} }).players.get(player.id);
-  const potdLine = h("div", { class: "ppod", id: "profileCounts" }, h("span", {}, "Player of the day"), h("span", { class: "pmuted" }, "\u00b7 ", h("b", { id: "profilePotd" }, String(season.potdCount)), " this season"), potdSwitch ?? null);
+  const potdLine = h("div", { class: "ppod", id: "profileCounts" }, h("span", { class: "gic" }, podStar(), "Player of the day"), h("span", { class: "pmuted" }, "\u00b7 ", h("b", { id: "profilePotd" }, String(season.potdCount)), " this season"), potdSwitch ?? null);
   if (season.lastGames.length === 0) {
     return [
       potdLine,
@@ -2992,15 +3008,19 @@ function profileSeason(state, player, actions, potdSwitch) {
   }
   const percent = season.minutesPercent;
   const column = (area) =>
-    h("div", { class: "pcol", "data-area": area }, h("b", { class: "pp" }, percent[area] === null ? "\u2013" : `${percent[area]}%`), h("span", { class: "well" }, percent[area] === null ? null : h("i", { style: `height: ${percent[area]}%` })), h("span", { class: "plab" }, AREA_LABELS[area]));
-  // A game saved without events has no minutes and is left out.
-  const games = season.lastGames.filter((line) => line.minutes !== null);
+    h("div", { class: "pcol", "data-area": area }, h("b", { class: "pp" }, percent[area] === null ? "\u2013" : `${percent[area]}%`), h("span", { class: "well" }, percent[area] === null ? null : h("i", { class: `l${season.minutesLevel[area]}`, style: `height: ${percent[area]}%` })), h("span", { class: "plab" }, AREA_LABELS[area]));
   return [
     potdLine,
     h("div", { class: "phead" }, h("span", { class: "pcap" }, "SEASON")),
     h("div", { class: "pchart" }, ...AREAS.map(column), h("div", { class: "pcol pgoals" }, h("b", { class: "pp" }, "\u00a0"), h("span", { class: "well" }, h("b", { id: "profileGoals" }, String(season.goals))), h("span", { class: "plab" }, "Goals"))),
-    h("div", { class: "pcap" }, "LAST 3 GAMES"),
-    h("div", { id: "profileGames" }, ...games.map((line) => h("div", { class: "pgame" }, h("span", { class: "po" }, `v ${line.opposition}`, h("small", {}, formatGameDate(line.date))), h("span", { class: "pr" }, profileGameText(line))))),
+    h("div", { class: "pcap" }, `ALL GAMES (${season.lastGames.length}), MINUTES`),
+    h(
+      "table",
+      { class: "season pgames", id: "profileGames" },
+      h("colgroup", {}, h("col", { class: "gcol" }), ...GAME_COLUMNS.map(() => h("col", {}))),
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Game"), ...GAME_COLUMNS.map(([t]) => h("th", { scope: "col" }, t)))),
+      h("tbody", {}, ...season.lastGames.map(profileGameRow))
+    ),
   ];
 }
 
